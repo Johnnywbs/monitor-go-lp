@@ -105,6 +105,7 @@
   <a class="l" href="#construtores">Construtores</a>
   <a class="l" href="#codigo">Código do grupo</a>
   <a class="l" href="#concorrencia">Concorrência</a>
+  <a class="l" href="#logs">Logs</a>
   <a class="l" href="#painel">Painel</a>
   <a class="l" href="#executar">Executar</a>
 </div></nav>
@@ -557,8 +558,81 @@ wg.Wait()</code></pre>
 </div></section>
 
 <!-- ================================================================ -->
-<section id="painel"><div class="wrap">
+<section id="logs"><div class="wrap">
   <div class="num">07</div>
+  <h2>Monitoração de logs: ataques e erros</h2>
+  <p class="intro">Visitar o site "de fora" mostra se ele está no ar, mas não mostra o que os outros visitantes fazem.
+     Para isso, sistemas maiores leem o <b>log de acesso</b> do servidor: uma linha por requisição, com IP, horário,
+     endereço, código de resposta e usuário. O Sentinela faz isso com um sistema de login de demonstração, que roda
+     em Docker e grava o log no formato padrão do nginx/Apache.</p>
+<pre><code class="sh">203.0.113.66 - - [28/Nov/2026:03:11:33 -0300] "POST /login HTTP/1.1" 401 1523 "-" "demo-trafego/1.0" "usuario=admin"
+198.51.100.10 - aluno [28/Nov/2026:03:11:40 -0300] "GET /admin HTTP/1.1" 403 1241 "-" "Mozilla/5.0"</code></pre>
+
+  <h3>Regras de detecção</h3>
+  <table>
+    <tr><th>Regra</th><th>Quando dispara (padrão)</th><th>O que indica</th></tr>
+    <tr><td>Ataque de senha</td><td>5 logins falhos do mesmo IP em 5 min</td><td>alguém tentando adivinhar senhas</td></tr>
+    <tr><td>Acessos negados</td><td>10 respostas 401/403/404 do mesmo IP em 5 min</td><td>varredura atrás de áreas protegidas (<code>/admin</code>, <code>/.env</code>…)</td></tr>
+    <tr><td>Erros do servidor</td><td>10% das respostas com erro 5xx, com ao menos 20 requisições</td><td>falha no sistema; avisa também quando normaliza</td></tr>
+  </table>
+  <p class="why">Depois de alertar, a mesma regra espera 10 minutos antes de repetir para o mesmo IP, para não inundar os canais de alerta.</p>
+
+  <h3>Concorrência na leitura</h3>
+  <p class="why">Uma goroutine acompanha o arquivo como o <code>tail -F</code> (percebe arquivo zerado ou trocado) e manda cada
+    linha por um channel. Outra goroutine interpreta, aplica as regras e publica as estatísticas. Como só ela usa o
+    analisador, ele não precisa de mutex: o estado pertence a uma única goroutine.</p>
+  <div class="file">internal/logwatch/watch.go (resumido)</div>
+<pre><code class="go">lines := make(chan string, 256)
+go Tail(ctx, src.Path, src.FromStart, 300*time.Millisecond, lines, setStatus)
+
+an := NewAnalyzer(src)
+ticker := time.NewTicker(statsEvery)
+for {
+	select {
+	case &lt;-ctx.Done():
+		return
+	case line := &lt;-lines: // linha nova no log
+		e, err := Parse(line)
+		if err != nil {
+			an.Invalid()
+			continue
+		}
+		for _, f := range an.Observe(e) { // regras: ataque, varredura, erros
+			onFinding(f) // vira alerta: painel, terminal, webhook, e-mail
+		}
+	case &lt;-ticker.C: // publica as estatísticas para o painel
+		onStats(an.Snapshot(time.Now()))
+	}
+}</code></pre>
+
+  <h3>Janela de tempo deslizante</h3>
+  <p class="why">Cada regra conta só o que aconteceu nos últimos 5 minutos, percorrendo os eventos do mais novo para o mais
+    antigo e parando no primeiro que saiu da janela. Uma closure recebe cada evento.</p>
+  <div class="file">internal/logwatch/analyze.go</div>
+<pre><code class="go">func (a *Analyzer) inWindow(now time.Time, f func(event)) {
+	cut := now.Add(-a.src.Window.Duration)
+	for i := len(a.events) - 1; i &gt;= 0 &amp;&amp; a.events[i].t.After(cut); i-- {
+		f(a.events[i])
+	}
+}
+
+n := 0
+a.inWindow(e.Time, func(ev event) { // closure: captura n e e
+	if ev.kind == "login" &amp;&amp; ev.ip == e.IP {
+		n++
+	}
+})</code></pre>
+
+  <figure>
+    <img src="img/logs.webp" alt="Seção Segurança e erros do painel: requisições, erros do servidor, logins falhos, acessos negados, gráfico por minuto, IPs com mais problemas e últimas requisições com problema" loading="lazy">
+    <figcaption>Painel durante a demonstração: tráfego normal, um ataque de senha (203.0.113.66), uma varredura (203.0.113.99)
+      e uma rajada de erros em <code>/relatorio</code>. Os IPs são de faixas reservadas para documentação.</figcaption>
+  </figure>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="painel"><div class="wrap">
+  <div class="num">08</div>
   <h2>Painel</h2>
   <p class="intro">O painel responde às perguntas de quem acompanha um site: está no ar? desde quando? está rápido?
      quantas vezes caiu e por quanto tempo? Cada serviço ocupa uma linha, com uma barra das últimas verificações
@@ -578,7 +652,7 @@ wg.Wait()</code></pre>
 
 <!-- ================================================================ -->
 <section id="executar"><div class="wrap">
-  <div class="num">08</div>
+  <div class="num">09</div>
   <h2>Como executar</h2>
   <p class="intro">Requer Go 1.22 ou mais novo. Nenhuma biblioteca externa é necessária.</p>
 <pre><code class="sh"># clonar e rodar o painel (http://localhost:8080)
@@ -605,6 +679,11 @@ curl -X POST "localhost:9090/admin/mode?m=down"   # 503
 curl -X POST "localhost:9090/admin/mode?m=slow"   # 3 s de atraso
 curl -X POST "localhost:9090/admin/mode?m=ok"     # recupera
 curl -X POST "localhost:9090/admin/bump"          # muda o conteúdo</code></pre>
+
+  <h3>Monitoração de logs</h3>
+<pre><code class="sh">docker compose up --build -d                   # sistema de login em http://localhost:8081
+go run ./cmd/sentinela -config config.json     # lê ./logs/access.log
+go run ./cmd/demo-trafego -modo ataque-senha   # também: normal, varredura, erros</code></pre>
 
   <h3>Alertas por e-mail e webhook</h3>
 <pre><code class="sh">export SENTINELA_WEBHOOK="https://discord.com/api/webhooks/…"   # Discord, Slack, Google Chat…

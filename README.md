@@ -33,6 +33,42 @@ curl -X POST "localhost:9090/admin/mode?m=ok"        # recupera
 Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das vezes).
 `curl -X POST localhost:9090/admin/bump` muda o conteúdo da resposta (dispara o alerta de conteúdo alterado).
 
+### Monitoração de logs (sistema de login em Docker)
+
+Além de visitar os sites "de fora", o Sentinela lê o **log de acesso** de um sistema e detecta padrões
+de ataque e de erro. Para demonstrar, o repositório traz um sistema de login simples que roda em Docker
+e grava o log no formato padrão do nginx/Apache em `./logs/access.log`:
+
+```sh
+docker compose up --build -d                  # sistema de login em http://localhost:8081
+go run ./cmd/sentinela -config config.json    # painel em http://localhost:8080
+
+# em outro terminal: gerar acessos
+go run ./cmd/demo-trafego -modo normal        # visitantes comuns
+go run ./cmd/demo-trafego -modo ataque-senha  # um IP errando a senha 15 vezes
+go run ./cmd/demo-trafego -modo varredura     # um IP tentando /admin, /.env, /wp-login.php…
+go run ./cmd/demo-trafego -modo erros         # muitas falhas em /relatorio (erros 5xx)
+
+docker compose down                           # para o sistema de login
+```
+
+Usuários de teste: `aluno` / `aluno123` e `admin` / `admin123` (só o admin entra em `/admin`).
+Sem Docker: `TRUST_PROXY=1 go run ./cmd/login-app -addr :8081 -log logs/access.log`.
+`TRUST_PROXY=1` faz o sistema aceitar o cabeçalho `X-Forwarded-For`, que o gerador usa para simular IPs
+diferentes; use apenas na demonstração ou atrás de um proxy confiável.
+
+Regras (por arquivo de log, configuráveis na seção `logs` do `config.json`):
+
+| Regra | Padrão | Alerta |
+|---|---|---|
+| Ataque de senha | ≥ `failed_logins` (5) logins falhos do mesmo IP na janela | `possível ataque de senha: 5 logins falhos do IP …` |
+| Acessos negados | ≥ `denied` (10) respostas 401/403/404 do mesmo IP na janela | `IP … teve 10 acessos negados …, tentando: /admin, …` |
+| Erros do servidor | ≥ `error_rate_pct` (10%) de respostas 5xx, com pelo menos `error_min_requests` (20) | dispara e avisa quando normaliza |
+
+A janela é `window` (5 min). Depois de alertar, a mesma regra não repete para o mesmo IP por `cooldown` (10 min).
+Caminhos em `ignore_paths` (padrão `/health`) não entram na conta. O leitor acompanha o arquivo como o
+`tail -F` (começa do fim; percebe arquivo zerado ou trocado), então funciona também com logs reais do nginx/Apache.
+
 ### Flags
 
 | Flag | Padrão | Descrição |
@@ -98,6 +134,7 @@ go run ./cmd/sentinela -config config.json
 | DELETE | `/api/services/{id}` | remove serviço |
 | POST | `/api/services/{id}/check` | verifica agora |
 | GET | `/api/alerts` | alertas recentes |
+| GET | `/api/logs` | estatísticas da leitura de logs |
 | GET | `/api/analytics` | acessos de hoje (GoatCounter) |
 | GET | `/api/analytics/{today,7d,30d}` | detalhes do período (consulta sob demanda) |
 | GET | `/api/events` | eventos ao vivo (Server-Sent Events) |
@@ -108,11 +145,15 @@ go run ./cmd/sentinela -config config.json
 ```
 cmd/sentinela      programa principal (flags, configuração, encerramento limpo)
 cmd/demo-api       API de testes para demonstrar quedas e recuperações
+cmd/login-app      sistema de login de demonstração (roda no Docker)
+cmd/demo-trafego   gera acessos normais, ataques e erros para a demonstração
 internal/check     tipos (Service, Result, Status) e verificadores HTTP/TCP
 internal/monitor   goroutine por serviço, semáforo, agregador e notificador
 internal/alert     detecção de queda/recuperação e canais de notificação
 internal/store     estado, histórico (Ring[T] genérico) e eventos para o painel
 internal/analytics consulta de acessos na API do GoatCounter
+internal/loginapp  sistema de login e log de acesso (formato nginx/Apache)
+internal/logwatch  leitura contínua de logs, janelas de tempo e regras de detecção
 internal/web       API HTTP, SSE e painel embutido (embed)
 docs/              site do projeto (GitHub Pages)
 ```
