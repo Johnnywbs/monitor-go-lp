@@ -3,6 +3,10 @@
 // O monitor visita o site "de fora" e não enxerga os visitantes; quem
 // conta as visitas é o script count.js do GoatCounter, instalado na
 // página. Aqui só consultamos a API dele (https://www.goatcounter.com/api).
+//
+// Para economizar consultas, o total de hoje é atualizado
+// periodicamente (1 consulta por ciclo) e os detalhes de um período
+// (hoje, 7 ou 30 dias) só são buscados quando alguém os pede no painel.
 package analytics
 
 import (
@@ -19,20 +23,24 @@ import (
 	"time"
 )
 
-// Snapshot é o resumo de acessos exibido no painel.
+// Snapshot é o resumo atualizado periodicamente.
 type Snapshot struct {
 	Enabled   bool      `json:"enabled"`
 	Dashboard string    `json:"dashboard,omitempty"` // link para o painel do GoatCounter
 	Today     int       `json:"today"`
-	Week      int       `json:"week"`  // últimos 7 dias
-	Month     int       `json:"month"` // últimos 30 dias
-	Daily     []Day     `json:"daily"` // últimos 7 dias, um por dia
-	TopPages  []Page    `json:"top_pages"`
-	Devices   []Stat    `json:"devices"`  // tipo de tela: celular, tablet, computador
-	Systems   []Stat    `json:"systems"`  // sistema operacional
-	Browsers  []Stat    `json:"browsers"` // navegador
 	UpdatedAt time.Time `json:"updated_at"`
 	Error     string    `json:"error,omitempty"`
+}
+
+// Details são os dados de um período, buscados sob demanda.
+type Details struct {
+	Period    string    `json:"period"` // today, 7d, 30d
+	Total     int       `json:"total"`
+	Daily     []Day     `json:"daily"`
+	TopPages  []Page    `json:"top_pages"`
+	Systems   []Stat    `json:"systems"`  // sistema operacional
+	Browsers  []Stat    `json:"browsers"` // navegador
+	FetchedAt time.Time `json:"fetched_at"`
 }
 
 // Day é a contagem de um dia.
@@ -54,22 +62,28 @@ type Stat struct {
 	Count int    `json:"count"`
 }
 
-// deviceNames traduz as faixas de tamanho de tela do GoatCounter.
-var deviceNames = map[string]string{
-	"Phones":                           "Celular",
-	"Large phones, small tablets":      "Celular grande / tablet pequeno",
-	"Tablets and small laptops":        "Tablet / notebook pequeno",
-	"Computer monitors":                "Computador",
-	"Computer monitors larger than HD": "Monitor grande",
-	"(unknown)":                        "Desconhecido",
-}
+// ErrPeriod indica período desconhecido.
+var ErrPeriod = errors.New("período inválido (use today, 7d ou 30d)")
 
-// Client consulta a API de um site do GoatCounter.
+// RequestGap é o intervalo mínimo entre duas consultas à API; o
+// GoatCounter aceita 4 por segundo, então 300 ms deixa folga.
+var RequestGap = 300 * time.Millisecond
+
+// CacheTTL é por quanto tempo os detalhes de um período são reaproveitados.
+var CacheTTL = 2 * time.Minute
+
+// Client consulta a API de um site do GoatCounter. É seguro para uso
+// concorrente: a coleta periódica e os pedidos do painel compartilham
+// o mesmo limitador de taxa e o mesmo cache.
 type Client struct {
 	BaseURL string // https://CODIGO.goatcounter.com
 	Token   string
 	HTTP    *http.Client
 	Now     func() time.Time // substituível nos testes
+
+	mu    sync.Mutex
+	next  time.Time // próximo horário livre para uma consulta
+	cache map[string]Details
 }
 
 // New cria um cliente para o código do site (o "CODIGO" de CODIGO.goatcounter.com).
@@ -79,6 +93,29 @@ func New(code, token string) *Client {
 		Token:   token,
 		HTTP:    &http.Client{Timeout: 15 * time.Second},
 		Now:     time.Now,
+	}
+}
+
+// wait reserva o próximo horário livre e dorme até ele. Cada chamada
+// empurra o próximo horário em RequestGap, então várias goroutines
+// consultando ao mesmo tempo saem espaçadas (limitador de taxa).
+func (c *Client) wait(ctx context.Context) error {
+	c.mu.Lock()
+	now := time.Now()
+	at := c.next
+	if at.Before(now) {
+		at = now
+	}
+	c.next = at.Add(RequestGap)
+	c.mu.Unlock()
+
+	timer := time.NewTimer(at.Sub(now))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -98,15 +135,13 @@ type statsResponse struct {
 	} `json:"stats"`
 }
 
-func (r statsResponse) list(rename map[string]string) []Stat {
+// list descarta itens sem nome ou sem visitas: não dizem nada.
+func (r statsResponse) list() []Stat {
 	out := []Stat{}
 	for _, st := range r.Stats {
-		name := st.Name
-		if t, ok := rename[name]; ok {
-			name = t
-		}
-		if name == "" {
-			name = "Desconhecido"
+		name := strings.TrimSpace(st.Name)
+		if name == "" || name == "(unknown)" || st.Count == 0 {
+			continue
 		}
 		out = append(out, Stat{Name: name, Count: st.Count})
 	}
@@ -121,33 +156,59 @@ type hitsResponse struct {
 	} `json:"hits"`
 }
 
-// get faz uma requisição autenticada e decodifica o JSON em out.
+// get faz uma requisição autenticada (respeitando o limitador) e
+// decodifica o JSON em out. Se o GoatCounter responder 429, espera o
+// tempo indicado e tenta mais uma vez.
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
+	for attempt := 0; ; attempt++ {
+		if err := c.wait(ctx); err != nil {
+			return err
+		}
+		status, retryAfter, body, err := c.do(ctx, path, q)
+		if err != nil {
+			return err
+		}
+		switch {
+		case status == http.StatusTooManyRequests && attempt == 0:
+			select { // espera o que a API pediu (no máximo 3 s) e tenta de novo
+			case <-time.After(min(retryAfter, 3*time.Second)):
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		case status == http.StatusTooManyRequests:
+			return errors.New("o GoatCounter recusou por excesso de consultas (limite de 4 por segundo); tente de novo em instantes")
+		case status == http.StatusUnauthorized || status == http.StatusForbidden:
+			return fmt.Errorf("GoatCounter recusou o token (HTTP %d: %s); confira GOATCOUNTER_TOKEN e a permissão \"Read statistics\"",
+				status, apiMessage(body))
+		case status >= 300:
+			return fmt.Errorf("GoatCounter respondeu HTTP %d: %s", status, apiMessage(body))
+		}
+		return json.Unmarshal(body, out)
+	}
+}
+
+func (c *Client) do(ctx context.Context, path string, q url.Values) (status int, retryAfter time.Duration, body []byte, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path+"?"+q.Encode(), nil)
 	if err != nil {
-		return err
+		return 0, 0, nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return 0, 0, nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
+	body, err = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	retryAfter = time.Second
+	for _, h := range []string{"Retry-After", "X-Rate-Limit-Reset"} {
+		if n, convErr := strconv.Atoi(resp.Header.Get(h)); convErr == nil && n > 0 {
+			retryAfter = time.Duration(n) * time.Second
+			break
+		}
 	}
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("GoatCounter recusou o token (HTTP %d: %s); confira GOATCOUNTER_TOKEN e as permissões da chave",
-			resp.StatusCode, apiMessage(body))
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return errors.New("limite de requisições do GoatCounter atingido; tentando de novo no próximo ciclo")
-	case resp.StatusCode >= 300:
-		return fmt.Errorf("GoatCounter respondeu HTTP %d: %.200s", resp.StatusCode, body)
-	}
-	return json.Unmarshal(body, out)
+	return resp.StatusCode, retryAfter, body, err
 }
 
 // apiMessage extrai a explicação que o GoatCounter manda nos erros
@@ -175,116 +236,127 @@ func apiMessage(body []byte) string {
 	return msg
 }
 
-func rangeQuery(start, end time.Time) url.Values {
-	return url.Values{
+func rangeQuery(start, end time.Time, limit int) url.Values {
+	q := url.Values{
 		"start": {start.UTC().Format(time.RFC3339)},
 		"end":   {end.UTC().Format(time.RFC3339)},
 	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	return q
 }
 
-// RequestGap é o intervalo mínimo entre o início de duas consultas: a API
-// do GoatCounter aceita 4 requisições por segundo.
-var RequestGap = 300 * time.Millisecond
-
-// Fetch busca hoje, 7 dias (com a série diária), 30 dias, as páginas mais
-// vistas e os dispositivos, sistemas e navegadores dos últimos 30 dias.
-// As consultas são independentes e rodam em goroutines paralelas, mas
-// cada uma espera um "tique" de um time.Ticker antes de começar, o que
-// limita a taxa de requisições (rate limiting).
-func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
-	now := c.Now()
+// periodStart devolve o início do período: meia-noite de hoje, ou
+// meia-noite de 6/29 dias atrás (7/30 dias contando hoje).
+func periodStart(period string, now time.Time) (time.Time, error) {
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch period {
+	case "today":
+		return midnight, nil
+	case "7d":
+		return midnight.AddDate(0, 0, -6), nil
+	case "30d":
+		return midnight.AddDate(0, 0, -29), nil
+	}
+	return time.Time{}, ErrPeriod
+}
 
-	var today, week, month totalResponse
+// Today busca só o total de hoje: 1 consulta.
+func (c *Client) Today(ctx context.Context) (int, error) {
+	now := c.Now()
+	start, _ := periodStart("today", now)
+	var r totalResponse
+	err := c.get(ctx, "/api/v0/stats/total", rangeQuery(start, now, 0), &r)
+	return r.Total, err
+}
+
+// Details busca os dados de um período (4 consultas, espaçadas pelo
+// limitador). O resultado fica em cache por CacheTTL.
+func (c *Client) Details(ctx context.Context, period string) (Details, error) {
+	now := c.Now()
+	start, err := periodStart(period, now)
+	if err != nil {
+		return Details{}, err
+	}
+	c.mu.Lock()
+	if d, ok := c.cache[period]; ok && now.Sub(d.FetchedAt) < CacheTTL {
+		c.mu.Unlock()
+		return d, nil
+	}
+	c.mu.Unlock()
+
+	var total totalResponse
 	var hits hitsResponse
-	var sizes, systems, browsers statsResponse
-	last30 := func(limit int) url.Values {
-		q := rangeQuery(now.AddDate(0, 0, -30), now)
-		q.Set("limit", strconv.Itoa(limit))
-		return q
-	}
-	topQuery := last30(5)
-
+	var systems, browsers statsResponse
 	calls := []func() error{
-		func() error { return c.get(ctx, "/api/v0/stats/total", rangeQuery(midnight, now), &today) },
-		func() error {
-			return c.get(ctx, "/api/v0/stats/total", rangeQuery(midnight.AddDate(0, 0, -6), now), &week)
-		},
-		func() error {
-			return c.get(ctx, "/api/v0/stats/total", rangeQuery(now.AddDate(0, 0, -30), now), &month)
-		},
-		func() error { return c.get(ctx, "/api/v0/stats/hits", topQuery, &hits) },
-		func() error { return c.get(ctx, "/api/v0/stats/sizes", last30(6), &sizes) },
-		func() error { return c.get(ctx, "/api/v0/stats/systems", last30(5), &systems) },
-		func() error { return c.get(ctx, "/api/v0/stats/browsers", last30(5), &browsers) },
+		func() error { return c.get(ctx, "/api/v0/stats/total", rangeQuery(start, now, 0), &total) },
+		func() error { return c.get(ctx, "/api/v0/stats/hits", rangeQuery(start, now, 5), &hits) },
+		func() error { return c.get(ctx, "/api/v0/stats/systems", rangeQuery(start, now, 5), &systems) },
+		func() error { return c.get(ctx, "/api/v0/stats/browsers", rangeQuery(start, now, 5), &browsers) },
 	}
+	// Goroutines em paralelo; o limitador em get as espaça no tempo.
 	errs := make([]error, len(calls))
-	tick := time.NewTicker(RequestGap) // limitador de taxa compartilhado
-	defer tick.Stop()
 	var wg sync.WaitGroup
 	for i, call := range calls {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if i > 0 { // a primeira sai na hora; as demais esperam a vez
-				select {
-				case <-tick.C:
-				case <-ctx.Done():
-					errs[i] = ctx.Err()
-					return
-				}
-			}
 			errs[i] = call()
 		}()
 	}
 	wg.Wait()
-	for _, err := range errs { // as consultas costumam falhar pelo mesmo motivo: mostra só o primeiro erro
+	for _, err := range errs { // costumam falhar pelo mesmo motivo: mostra só o primeiro
 		if err != nil {
-			return Snapshot{}, err
+			return Details{}, err
 		}
 	}
 
-	snap := Snapshot{
-		Enabled:   true,
-		Dashboard: c.BaseURL,
-		Today:     today.Total,
-		Week:      week.Total,
-		Month:     month.Total,
+	d := Details{
+		Period:    period,
+		Total:     total.Total,
 		Daily:     []Day{},
 		TopPages:  []Page{},
-		Devices:   sizes.list(deviceNames),
-		Systems:   systems.list(nil),
-		Browsers:  browsers.list(nil),
-		UpdatedAt: now,
+		Systems:   systems.list(),
+		Browsers:  browsers.list(),
+		FetchedAt: now,
 	}
-	for _, d := range week.Stats {
-		snap.Daily = append(snap.Daily, Day{Day: d.Day, Count: d.Daily})
+	if period != "today" {
+		for _, s := range total.Stats {
+			d.Daily = append(d.Daily, Day{Day: s.Day, Count: s.Daily})
+		}
 	}
 	for _, h := range hits.Hits {
-		snap.TopPages = append(snap.TopPages, Page{Path: h.Path, Title: h.Title, Count: h.Count})
+		d.TopPages = append(d.TopPages, Page{Path: h.Path, Title: h.Title, Count: h.Count})
 	}
-	return snap, nil
+
+	c.mu.Lock()
+	if c.cache == nil {
+		c.cache = make(map[string]Details)
+	}
+	c.cache[period] = d
+	c.mu.Unlock()
+	return d, nil
 }
 
-// Poll busca os dados a cada intervalo até ctx ser cancelado, chamando
-// publish a cada atualização (com sucesso ou erro). Em caso de erro, o
-// último resumo válido é mantido e só o campo Error muda.
+// Poll atualiza o total de hoje a cada intervalo até ctx ser cancelado,
+// chamando publish a cada atualização (com sucesso ou erro). Em caso de
+// erro, o último valor válido é mantido e só o campo Error muda.
 func (c *Client) Poll(ctx context.Context, every time.Duration, publish func(Snapshot)) {
-	var last Snapshot
+	snap := Snapshot{Enabled: true, Dashboard: c.BaseURL}
 	update := func() {
 		fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		snap, err := c.Fetch(fctx)
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			last.Enabled, last.Dashboard, last.Error = true, c.BaseURL, err.Error()
-			publish(last)
+		today, err := c.Today(fctx)
+		if ctx.Err() != nil {
 			return
 		}
-		last = snap
-		publish(last)
+		if err != nil {
+			snap.Error = err.Error()
+		} else {
+			snap.Today, snap.UpdatedAt, snap.Error = today, c.Now(), ""
+		}
+		publish(snap)
 	}
 
 	update()

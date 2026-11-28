@@ -60,9 +60,10 @@ Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das v
 
 O monitor acessa o site de fora e não enxerga visitantes. As visitas são contadas pelo
 [GoatCounter](https://www.goatcounter.com) (gratuito, sem cookies), cujo script está no `docs/index.html`;
-o Sentinela consulta a API dele a cada 5 minutos (`-analytics-interval`) e mostra no painel
-acessos de hoje, 7 e 30 dias, o gráfico diário, as páginas mais vistas e os dispositivos (tipo de tela),
-sistemas e navegadores dos últimos 30 dias. As consultas à API são espaçadas para respeitar o limite de 4 por segundo.
+o Sentinela atualiza o total de acessos de hoje a cada 5 minutos (`-analytics-interval`, 1 consulta por vez).
+Os detalhes de um período (hoje, 7 ou 30 dias: gráfico diário, páginas, sistemas e navegadores) só são buscados
+quando você clica no período no painel, e ficam guardados por 2 minutos. Todas as consultas passam por um limitador
+(no máximo uma a cada 0,3 s), já que a API aceita 4 por segundo.
 
 1. Crie a conta em goatcounter.com; o código é o `CODIGO` de `CODIGO.goatcounter.com`.
 2. Gere uma chave em *[seu usuário] → API* com permissão de leitura de estatísticas.
@@ -97,7 +98,8 @@ go run ./cmd/sentinela -config config.json
 | DELETE | `/api/services/{id}` | remove serviço |
 | POST | `/api/services/{id}/check` | verifica agora |
 | GET | `/api/alerts` | alertas recentes |
-| GET | `/api/analytics` | acessos ao site (GoatCounter) |
+| GET | `/api/analytics` | acessos de hoje (GoatCounter) |
+| GET | `/api/analytics/{today,7d,30d}` | detalhes do período (consulta sob demanda) |
 | GET | `/api/events` | eventos ao vivo (Server-Sent Events) |
 | GET | `/healthz` | saúde do próprio monitor |
 

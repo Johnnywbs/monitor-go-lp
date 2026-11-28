@@ -84,9 +84,11 @@
   .toast.cert { border-color: var(--slow); } .toast.changed { border-color: var(--accent); }
   #visits[hidden] { display: none; }
   .vnums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-family: var(--mono); }
-  .vnums div { background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
-  .vnums small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
-  .vnums b { font-size: 18px; }
+  .vtab { text-align: left; background: var(--panel-2); border: 1px solid transparent; border-radius: 6px; padding: 6px 8px; font-family: var(--mono); }
+  .vtab.on { border-color: var(--accent); }
+  .vhint { color: var(--muted); font-size: 12px; margin-top: 12px; }
+  .vtab small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
+  .vtab b { font-size: 18px; display: block; }
   .vbars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 12px 0 2px; }
   .vbars div { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .85; }
   .vdays { display: flex; gap: 4px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
@@ -296,28 +298,49 @@ async function loadAlerts() {
   if (list.length) $("#alerts").innerHTML = list.map(alertItem).join("");
 }
 
+// Acessos: o total de hoje chega sozinho (SSE); os detalhes de cada
+// período só são buscados quando o usuário clica nele.
+let visits = null, period = null;
+const detailsCache = {}; // período -> detalhes já carregados nesta página
+const PERIODS = [["today", "hoje"], ["7d", "7 dias"], ["30d", "30 dias"]];
+
 function renderVisits(v) {
+  if (v) visits = v;
   const box = $("#visits");
-  if (!v || !v.enabled) { box.hidden = true; return; }
+  if (!visits || !visits.enabled) { box.hidden = true; return; }
   box.hidden = false;
-  const daily = v.daily || [], top = v.top_pages || [];
-  const maxD = Math.max(1, ...daily.map(d => d.count));
-  const wd = (iso) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(iso + "T12:00:00").getDay()];
-  $("#visitsBody").innerHTML = `
-    <div class="vnums">
-      <div><small>hoje</small><b>${v.today ?? "—"}</b></div>
-      <div><small>7 dias</small><b>${v.week ?? "—"}</b></div>
-      <div><small>30 dias</small><b>${v.month ?? "—"}</b></div>
-    </div>
-    ${daily.length ? `<div class="vbars">${daily.map(d => `<div style="height:${(100 * d.count / maxD).toFixed(1)}%" title="${esc(d.day)}: ${d.count}"></div>`).join("")}</div>
-    <div class="vdays">${daily.map(d => `<span>${wd(d.day)}</span>`).join("")}</div>` : ""}
-    ${top.length ? `<ol class="pages">${top.map(p => `<li><div><em title="${esc(p.path)}">${esc(p.title || p.path)}</em><span>${p.count}</span></div></li>`).join("")}</ol>` : ""}
-    ${statBlock("Dispositivos", v.devices)}
-    ${(v.systems || []).length || (v.browsers || []).length ? `<div class="vcols"><div>${statBlock("Sistemas", v.systems)}</div><div>${statBlock("Navegadores", v.browsers)}</div></div>` : ""}
-    ${v.error ? `<div class="verr">${esc(v.error)}</div>` : ""}
-    <div class="vfoot"><span>${v.updated_at && !v.updated_at.startsWith("0001") ? "atualizado " + ago(v.updated_at) : "aguardando…"}</span>
-      ${v.dashboard ? `<a href="${esc(v.dashboard)}" target="_blank" rel="noopener">GoatCounter ↗</a>` : ""}</div>`;
+  const value = (p) => p === "today" ? (visits.today ?? "—") : (detailsCache[p] ? detailsCache[p].total : "ver");
+  const tabs = PERIODS.map(([p, label]) =>
+    `<button class="vtab${p === period ? " on" : ""}" data-period="${p}"><small>${label}</small><b>${value(p)}</b></button>`).join("");
+  let body = `<div class="vhint">Clique em um período para ver páginas, sistemas e navegadores.</div>`;
+  const d = period && detailsCache[period];
+  if (period && d === "loading") body = `<div class="vhint">carregando…</div>`;
+  else if (d && d.error) body = `<div class="verr">${esc(d.error)}</div>`;
+  else if (d) body = detailsHTML(d);
+  $("#visitsBody").innerHTML = `<div class="vnums">${tabs}</div>${body}
+    ${visits.error ? `<div class="verr">${esc(visits.error)}</div>` : ""}
+    <div class="vfoot"><span>${visits.updated_at && !visits.updated_at.startsWith("0001") ? "hoje atualizado " + ago(visits.updated_at) : "aguardando…"}</span>
+      ${visits.dashboard ? `<a href="${esc(visits.dashboard)}" target="_blank" rel="noopener">GoatCounter ↗</a>` : ""}</div>`;
 }
+
+function detailsHTML(d) {
+  const daily = d.daily || [], top = d.top_pages || [];
+  const maxD = Math.max(1, ...daily.map(x => x.count));
+  const wd = (iso) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(iso + "T12:00:00").getDay()];
+  const dm = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+  let chart = "";
+  if (daily.length) {
+    const labels = daily.length <= 7 ? daily.map(x => `<span>${wd(x.day)}</span>`).join("")
+      : `<span style="text-align:left">${dm(daily[0].day)}</span><span style="text-align:right">${dm(daily[daily.length - 1].day)}</span>`;
+    chart = `<div class="vbars">${daily.map(x => `<div style="height:${(100 * x.count / maxD).toFixed(1)}%" title="${esc(x.day)}: ${x.count}"></div>`).join("")}</div>
+      <div class="vdays">${labels}</div>`;
+  }
+  const pages = top.length ? `<div class="vsub">Páginas</div><ol class="pages">${top.map(p => `<li><div><em title="${esc(p.path)}">${esc(p.title || p.path)}</em><span>${p.count}</span></div></li>`).join("")}</ol>` : "";
+  const cols = [statBlock("Sistemas", d.systems), statBlock("Navegadores", d.browsers)].filter(Boolean);
+  const empty = !d.total ? `<div class="vhint">Nenhum acesso neste período.</div>` : "";
+  return empty + chart + pages + (cols.length ? `<div class="vcols">${cols.map(c => `<div>${c}</div>`).join("")}</div>` : "");
+}
+
 // Lista com barra proporcional e porcentagem do total da categoria.
 function statBlock(title, list) {
   if (!list || !list.length) return "";
@@ -328,6 +351,26 @@ function statBlock(title, list) {
       <div class="track"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
   }).join("");
 }
+
+async function selectPeriod(p) {
+  period = p;
+  if (!detailsCache[p] || detailsCache[p].error) {
+    detailsCache[p] = "loading";
+    renderVisits();
+    try {
+      const res = await fetch(`/api/analytics/${p}`);
+      const data = await res.json();
+      detailsCache[p] = res.ok ? data : { error: data.error || "erro ao carregar" };
+    } catch (e) { detailsCache[p] = { error: "erro ao carregar" }; }
+    setTimeout(() => { delete detailsCache[p]; }, 120000); // igual ao cache do servidor
+  }
+  renderVisits();
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".vtab");
+  if (b) selectPeriod(b.dataset.period);
+});
+
 async function loadVisits() { renderVisits(await (await fetch("/api/analytics")).json()); }
 
 function toast(a) {

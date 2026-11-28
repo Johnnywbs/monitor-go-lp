@@ -67,7 +67,7 @@ func main() {
 		once        = flag.Bool("once", false, "verificar todos os serviços uma vez e sair")
 		sequential  = flag.Bool("sequential", false, "com -once: verificar um de cada vez (para comparar)")
 		verbose     = flag.Bool("v", false, "log detalhado")
-		visitsEvery = flag.Duration("analytics-interval", 5*time.Minute, "intervalo de consulta de acessos no GoatCounter")
+		visitsEvery = flag.Duration("analytics-interval", 5*time.Minute, "intervalo de atualização do total de acessos de hoje (GoatCounter)")
 	)
 	flag.Parse()
 
@@ -122,19 +122,21 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Acessos ao site via GoatCounter (opcional): outra goroutine
-	// independente, que consulta a API periodicamente.
+	// Acessos ao site via GoatCounter (opcional): uma goroutine atualiza
+	// o total de hoje periodicamente; os detalhes são buscados sob demanda.
+	var visits web.VisitsSource
 	if code, token := os.Getenv("GOATCOUNTER_CODE"), os.Getenv("GOATCOUNTER_TOKEN"); code != "" && token != "" {
 		gc := analytics.New(code, token)
 		if u := os.Getenv("GOATCOUNTER_URL"); u != "" { // GoatCounter hospedado por conta própria
 			gc.BaseURL = strings.TrimRight(u, "/")
 		}
 		logger.Info("acessos via GoatCounter ativados", "site", gc.BaseURL, "intervalo", *visitsEvery)
+		visits = gc
 		go gc.Poll(ctx, *visitsEvery, func(snap analytics.Snapshot) {
 			if snap.Error != "" {
 				logger.Warn("falha ao consultar acessos", "erro", snap.Error)
 			} else {
-				logger.Info("acessos atualizados", "hoje", snap.Today, "7dias", snap.Week, "30dias", snap.Month)
+				logger.Info("acessos atualizados", "hoje", snap.Today)
 			}
 			st.SetAnalytics(snap)
 		})
@@ -144,7 +146,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           web.New(st, mon, os.Getenv("SENTINELA_TOKEN"), logger).Handler(),
+		Handler:           web.New(st, mon, os.Getenv("SENTINELA_TOKEN"), logger).WithVisits(visits).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {

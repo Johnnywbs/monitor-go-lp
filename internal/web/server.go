@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Johnnywbs/monitor-go-lp/internal/analytics"
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 	"github.com/Johnnywbs/monitor-go-lp/internal/store"
 )
@@ -28,12 +30,18 @@ type Controller interface {
 	Trigger(id string) error
 }
 
+// VisitsSource busca detalhes de acessos sob demanda (GoatCounter).
+type VisitsSource interface {
+	Details(ctx context.Context, period string) (analytics.Details, error)
+}
+
 // Server agrupa as dependências dos handlers.
 type Server struct {
-	store *store.Store
-	ctrl  Controller
-	token string // se vazio, a API de escrita fica aberta (uso local)
-	log   *slog.Logger
+	store  *store.Store
+	ctrl   Controller
+	visits VisitsSource // nil se o GoatCounter não estiver configurado
+	token  string       // se vazio, a API de escrita fica aberta (uso local)
+	log    *slog.Logger
 }
 
 // New cria o servidor.
@@ -42,6 +50,12 @@ func New(st *store.Store, ctrl Controller, token string, logger *slog.Logger) *S
 		logger = slog.Default()
 	}
 	return &Server{store: st, ctrl: ctrl, token: token, log: logger}
+}
+
+// WithVisits liga a consulta de detalhes de acessos.
+func (s *Server) WithVisits(v VisitsSource) *Server {
+	s.visits = v
+	return s
 }
 
 // Handler monta as rotas.
@@ -60,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/services/{id}/check", s.auth(s.triggerCheck))
 	mux.HandleFunc("GET /api/alerts", s.listAlerts)
 	mux.HandleFunc("GET /api/analytics", s.getAnalytics)
+	mux.HandleFunc("GET /api/analytics/{period}", s.getVisitDetails)
 	mux.HandleFunc("GET /api/events", s.events)
 
 	return s.logRequests(mux)
@@ -116,6 +131,26 @@ func (s *Server) triggerCheck(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getAnalytics(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.store.Analytics())
+}
+
+// getVisitDetails só consulta o GoatCounter quando o painel pede um
+// período (hoje, 7d, 30d); o cliente guarda o resultado por 2 minutos.
+func (s *Server) getVisitDetails(w http.ResponseWriter, r *http.Request) {
+	if s.visits == nil {
+		writeError(w, http.StatusNotFound, errors.New("GoatCounter não configurado"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	d, err := s.visits.Details(ctx, r.PathValue("period"))
+	switch {
+	case errors.Is(err, analytics.ErrPeriod):
+		writeError(w, http.StatusBadRequest, err)
+	case err != nil:
+		writeError(w, http.StatusBadGateway, err)
+	default:
+		writeJSON(w, http.StatusOK, d)
+	}
 }
 
 func (s *Server) listAlerts(w http.ResponseWriter, _ *http.Request) {
