@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
+	"github.com/Johnnywbs/monitor-go-lp/internal/analytics"
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 	"github.com/Johnnywbs/monitor-go-lp/internal/monitor"
 	"github.com/Johnnywbs/monitor-go-lp/internal/store"
@@ -57,15 +58,16 @@ func env(key, def string) string {
 
 func main() {
 	var (
-		cfgPath    = flag.String("config", "config.json", "arquivo JSON com os serviços")
-		addr       = flag.String("addr", env("SENTINELA_ADDR", ":8080"), "endereço do painel web")
-		threshold  = flag.Int("threshold", 2, "falhas consecutivas antes de alertar")
-		maxConc    = flag.Int("max-concurrency", 32, "máximo de verificações simultâneas")
-		histSize   = flag.Int("history", 120, "resultados guardados por serviço")
-		resultsOut = flag.String("results", "", "arquivo JSONL para registrar cada verificação")
-		once       = flag.Bool("once", false, "verificar todos os serviços uma vez e sair")
-		sequential = flag.Bool("sequential", false, "com -once: verificar um de cada vez (para comparar)")
-		verbose    = flag.Bool("v", false, "log detalhado")
+		cfgPath     = flag.String("config", "config.json", "arquivo JSON com os serviços")
+		addr        = flag.String("addr", env("SENTINELA_ADDR", ":8080"), "endereço do painel web")
+		threshold   = flag.Int("threshold", 2, "falhas consecutivas antes de alertar")
+		maxConc     = flag.Int("max-concurrency", 32, "máximo de verificações simultâneas")
+		histSize    = flag.Int("history", 120, "resultados guardados por serviço")
+		resultsOut  = flag.String("results", "", "arquivo JSONL para registrar cada verificação")
+		once        = flag.Bool("once", false, "verificar todos os serviços uma vez e sair")
+		sequential  = flag.Bool("sequential", false, "com -once: verificar um de cada vez (para comparar)")
+		verbose     = flag.Bool("v", false, "log detalhado")
+		visitsEvery = flag.Duration("analytics-interval", 5*time.Minute, "intervalo de consulta de acessos no GoatCounter")
 	)
 	flag.Parse()
 
@@ -118,6 +120,26 @@ func main() {
 	if err := mon.Start(ctx); err != nil {
 		logger.Error("falha ao iniciar", "erro", err)
 		os.Exit(1)
+	}
+
+	// Acessos ao site via GoatCounter (opcional): outra goroutine
+	// independente, que consulta a API periodicamente.
+	if code, token := os.Getenv("GOATCOUNTER_CODE"), os.Getenv("GOATCOUNTER_TOKEN"); code != "" && token != "" {
+		gc := analytics.New(code, token)
+		if u := os.Getenv("GOATCOUNTER_URL"); u != "" { // GoatCounter hospedado por conta própria
+			gc.BaseURL = strings.TrimRight(u, "/")
+		}
+		logger.Info("acessos via GoatCounter ativados", "site", gc.BaseURL, "intervalo", *visitsEvery)
+		go gc.Poll(ctx, *visitsEvery, func(snap analytics.Snapshot) {
+			if snap.Error != "" {
+				logger.Warn("falha ao consultar acessos", "erro", snap.Error)
+			} else {
+				logger.Info("acessos atualizados", "hoje", snap.Today, "7dias", snap.Week, "30dias", snap.Month)
+			}
+			st.SetAnalytics(snap)
+		})
+	} else if code != "" || token != "" {
+		logger.Warn("para ver acessos, defina GOATCOUNTER_CODE e GOATCOUNTER_TOKEN")
 	}
 
 	srv := &http.Server{

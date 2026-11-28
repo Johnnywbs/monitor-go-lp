@@ -1,3 +1,4 @@
 /sentinela
 /demo-api
 *.jsonl
+.env

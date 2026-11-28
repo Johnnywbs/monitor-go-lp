@@ -53,6 +53,25 @@ Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das v
 | `SENTINELA_WEBHOOK` | URL de webhook (Discord, Slack, Google Chat…) |
 | `SMTP_ADDR`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `ALERT_EMAIL_TO` | alertas por e-mail |
 | `SENTINELA_TOKEN` | se definido, exige `Authorization: Bearer <token>` para alterar serviços pela API |
+| `GOATCOUNTER_CODE`, `GOATCOUNTER_TOKEN` | mostra os acessos ao site no painel (ver abaixo) |
+| `GOATCOUNTER_URL` | opcional: endereço de um GoatCounter hospedado por conta própria |
+
+### Acessos ao site (GoatCounter)
+
+O monitor acessa o site de fora e não enxerga visitantes. As visitas são contadas pelo
+[GoatCounter](https://www.goatcounter.com) (gratuito, sem cookies), cujo script está no `docs/index.html`;
+o Sentinela consulta a API dele a cada 5 minutos (`-analytics-interval`) e mostra no painel
+acessos de hoje, 7 e 30 dias, o gráfico diário e as páginas mais vistas.
+
+1. Crie a conta em goatcounter.com; o código é o `CODIGO` de `CODIGO.goatcounter.com`.
+2. Gere uma chave em *[seu usuário] → API* com permissão de leitura de estatísticas.
+3. Rode:
+
+```sh
+export GOATCOUNTER_CODE=CODIGO
+export GOATCOUNTER_TOKEN=a-chave-gerada   # não versionar
+go run ./cmd/sentinela -config config.json
+```
 
 ### Configuração de um serviço
 
@@ -77,6 +96,7 @@ Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das v
 | DELETE | `/api/services/{id}` | remove serviço |
 | POST | `/api/services/{id}/check` | verifica agora |
 | GET | `/api/alerts` | alertas recentes |
+| GET | `/api/analytics` | acessos ao site (GoatCounter) |
 | GET | `/api/events` | eventos ao vivo (Server-Sent Events) |
 | GET | `/healthz` | saúde do próprio monitor |
 
@@ -89,6 +109,7 @@ internal/check     tipos (Service, Result, Status) e verificadores HTTP/TCP
 internal/monitor   goroutine por serviço, semáforo, agregador e notificador
 internal/alert     detecção de queda/recuperação e canais de notificação
 internal/store     estado, histórico (Ring[T] genérico) e eventos para o painel
+internal/analytics consulta de acessos na API do GoatCounter
 internal/web       API HTTP, SSE e painel embutido (embed)
 docs/              site do projeto (GitHub Pages)
 ```

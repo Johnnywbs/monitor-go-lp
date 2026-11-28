@@ -82,6 +82,22 @@
   details td:last-child { color: var(--text); word-break: break-all; }
   ul.alerts li.cert { border-left-color: var(--slow); } ul.alerts li.changed { border-left-color: var(--accent); }
   .toast.cert { border-color: var(--slow); } .toast.changed { border-color: var(--accent); }
+  #visits[hidden] { display: none; }
+  .vnums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-family: var(--mono); }
+  .vnums div { background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
+  .vnums small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
+  .vnums b { font-size: 18px; }
+  .vbars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 12px 0 2px; }
+  .vbars div { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .85; }
+  .vdays { display: flex; gap: 4px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .vdays span { flex: 1; text-align: center; }
+  ol.pages { margin: 12px 0 0; padding-left: 18px; font-size: 13px; }
+  ol.pages li { margin: 3px 0; } ol.pages li > div { display: flex; justify-content: space-between; gap: 10px; }
+  ol.pages em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ol.pages span { font-family: var(--mono); color: var(--muted); }
+  .vfoot { margin-top: 10px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .vfoot a { color: var(--muted); }
+  .verr { color: var(--slow); font-size: 12px; margin-top: 8px; }
   #toasts { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; z-index: 10; }
   .toast { background: var(--panel-2); border: 1px solid var(--down); border-radius: 8px; padding: 12px 14px;
            max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: in .2s ease-out; }
@@ -103,6 +119,10 @@
 <main>
   <div class="grid" id="grid"><p class="empty">Carregando serviços…</p></div>
   <aside>
+    <section class="box" id="visits" hidden>
+      <h2>Acessos ao site</h2>
+      <div id="visitsBody"></div>
+    </section>
     <section class="box">
       <h2>Alertas</h2>
       <ul class="alerts" id="alerts"><li class="empty" style="border:0">Nenhum alerta ainda.</li></ul>
@@ -270,6 +290,28 @@ async function loadAlerts() {
   if (list.length) $("#alerts").innerHTML = list.map(alertItem).join("");
 }
 
+function renderVisits(v) {
+  const box = $("#visits");
+  if (!v || !v.enabled) { box.hidden = true; return; }
+  box.hidden = false;
+  const daily = v.daily || [], top = v.top_pages || [];
+  const maxD = Math.max(1, ...daily.map(d => d.count));
+  const wd = (iso) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(iso + "T12:00:00").getDay()];
+  $("#visitsBody").innerHTML = `
+    <div class="vnums">
+      <div><small>hoje</small><b>${v.today ?? "—"}</b></div>
+      <div><small>7 dias</small><b>${v.week ?? "—"}</b></div>
+      <div><small>30 dias</small><b>${v.month ?? "—"}</b></div>
+    </div>
+    ${daily.length ? `<div class="vbars">${daily.map(d => `<div style="height:${(100 * d.count / maxD).toFixed(1)}%" title="${esc(d.day)}: ${d.count}"></div>`).join("")}</div>
+    <div class="vdays">${daily.map(d => `<span>${wd(d.day)}</span>`).join("")}</div>` : ""}
+    ${top.length ? `<ol class="pages">${top.map(p => `<li><div><em title="${esc(p.path)}">${esc(p.title || p.path)}</em><span>${p.count}</span></div></li>`).join("")}</ol>` : ""}
+    ${v.error ? `<div class="verr">${esc(v.error)}</div>` : ""}
+    <div class="vfoot"><span>${v.updated_at && !v.updated_at.startsWith("0001") ? "atualizado " + ago(v.updated_at) : "aguardando…"}</span>
+      ${v.dashboard ? `<a href="${esc(v.dashboard)}" target="_blank" rel="noopener">GoatCounter ↗</a>` : ""}</div>`;
+}
+async function loadVisits() { renderVisits(await (await fetch("/api/analytics")).json()); }
+
 function toast(a) {
   const el = document.createElement("div");
   el.className = "toast " + a.kind;
@@ -302,6 +344,7 @@ function connect() {
     toast(a);
   });
   es.addEventListener("services", loadServices);
+  es.addEventListener("analytics", (e) => renderVisits(JSON.parse(e.data)));
 }
 
 $("#grid").addEventListener("click", async (e) => {
@@ -328,7 +371,7 @@ if ("Notification" in window && Notification.permission === "default") {
   document.addEventListener("click", () => Notification.requestPermission(), { once: true });
 }
 
-loadServices().then(loadAlerts).then(connect);
+loadServices().then(loadAlerts).then(loadVisits).then(connect);
 </script>
 </body>
 </html>

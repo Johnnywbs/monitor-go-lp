@@ -138,7 +138,7 @@
     <li><b>Verificação periódica</b>Uma goroutine por serviço com <code>time.Ticker</code>; botão “verificar agora” via channel de disparo.</li>
     <li><b>Medição e registro</b>Tempo total dividido em DNS, conexão (TCP + TLS) e resposta do servidor; percentis p50/p95/p99; versão HTTP, tamanho, IP e certificado TLS. Histórico em buffer circular genérico e registro opcional em JSON Lines.</li>
     <li><b>Identificação de falhas</b>Timeout, erro de DNS/conexão, código HTTP inesperado, texto esperado ausente, certificado vencido e lentidão acima do limite.</li>
-    <li><b>Painel web</b>HTML servido pelo próprio binário; atualização em tempo real por Server-Sent Events, com gráfico de latência e uptime.</li>
+    <li><b>Painel web</b>HTML servido pelo próprio binário; atualização em tempo real por Server-Sent Events, com gráfico de latência, uptime e acessos ao site (via GoatCounter).</li>
     <li><b>Sistema de alertas</b>Queda (após N falhas seguidas), recuperação, certificado perto de vencer e conteúdo da página alterado; no painel, no log, por webhook e por e-mail.</li>
   </ol>
 </div></section>

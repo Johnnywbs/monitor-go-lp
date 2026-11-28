@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
+	"github.com/Johnnywbs/monitor-go-lp/internal/analytics"
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 )
 
@@ -56,6 +57,7 @@ type Store struct {
 	alerts   *Ring[alert.Alert]
 	histSize int
 	log      *json.Encoder // opcional: grava cada resultado em JSON Lines
+	visits   analytics.Snapshot
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
@@ -147,6 +149,21 @@ func (s *Store) AddAlert(a alert.Alert) {
 	s.alerts.Push(a)
 	s.mu.Unlock()
 	s.publish(Event{Type: "alert", Data: a})
+}
+
+// SetAnalytics guarda o resumo de acessos e o envia ao painel.
+func (s *Store) SetAnalytics(snap analytics.Snapshot) {
+	s.mu.Lock()
+	s.visits = snap
+	s.mu.Unlock()
+	s.publish(Event{Type: "analytics", Data: snap})
+}
+
+// Analytics devolve o último resumo de acessos (Enabled=false se não configurado).
+func (s *Store) Analytics() analytics.Snapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.visits
 }
 
 // Alerts devolve os alertas do mais recente para o mais antigo.

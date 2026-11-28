@@ -1,0 +1,204 @@
+// Package analytics busca o número de acessos do site no GoatCounter.
+//
+// O monitor visita o site "de fora" e não enxerga os visitantes; quem
+// conta as visitas é o script count.js do GoatCounter, instalado na
+// página. Aqui só consultamos a API dele (https://www.goatcounter.com/api).
+package analytics
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Snapshot é o resumo de acessos exibido no painel.
+type Snapshot struct {
+	Enabled   bool      `json:"enabled"`
+	Dashboard string    `json:"dashboard,omitempty"` // link para o painel do GoatCounter
+	Today     int       `json:"today"`
+	Week      int       `json:"week"`  // últimos 7 dias
+	Month     int       `json:"month"` // últimos 30 dias
+	Daily     []Day     `json:"daily"` // últimos 7 dias, um por dia
+	TopPages  []Page    `json:"top_pages"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// Day é a contagem de um dia.
+type Day struct {
+	Day   string `json:"day"` // AAAA-MM-DD
+	Count int    `json:"count"`
+}
+
+// Page é a contagem de uma página.
+type Page struct {
+	Path  string `json:"path"`
+	Title string `json:"title,omitempty"`
+	Count int    `json:"count"`
+}
+
+// Client consulta a API de um site do GoatCounter.
+type Client struct {
+	BaseURL string // https://CODIGO.goatcounter.com
+	Token   string
+	HTTP    *http.Client
+	Now     func() time.Time // substituível nos testes
+}
+
+// New cria um cliente para o código do site (o "CODIGO" de CODIGO.goatcounter.com).
+func New(code, token string) *Client {
+	return &Client{
+		BaseURL: "https://" + code + ".goatcounter.com",
+		Token:   token,
+		HTTP:    &http.Client{Timeout: 15 * time.Second},
+		Now:     time.Now,
+	}
+}
+
+// Estruturas mínimas das respostas da API (só os campos usados).
+type totalResponse struct {
+	Total int `json:"total"`
+	Stats []struct {
+		Day   string `json:"day"`
+		Daily int    `json:"daily"`
+	} `json:"stats"`
+}
+
+type hitsResponse struct {
+	Hits []struct {
+		Path  string `json:"path"`
+		Title string `json:"title"`
+		Count int    `json:"count"`
+	} `json:"hits"`
+}
+
+// get faz uma requisição autenticada e decodifica o JSON em out.
+func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("GoatCounter recusou o token (HTTP %d): confira GOATCOUNTER_TOKEN e as permissões da chave", resp.StatusCode)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return errors.New("limite de requisições do GoatCounter atingido; tentando de novo no próximo ciclo")
+	case resp.StatusCode >= 300:
+		return fmt.Errorf("GoatCounter respondeu HTTP %d: %.200s", resp.StatusCode, body)
+	}
+	return json.Unmarshal(body, out)
+}
+
+func rangeQuery(start, end time.Time) url.Values {
+	return url.Values{
+		"start": {start.UTC().Format(time.RFC3339)},
+		"end":   {end.UTC().Format(time.RFC3339)},
+	}
+}
+
+// Fetch busca hoje, 7 dias (com a série diária), 30 dias e as páginas
+// mais vistas. As quatro consultas são independentes, então rodam em
+// goroutines paralelas; o primeiro erro é devolvido.
+func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
+	now := c.Now()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+	var today, week, month totalResponse
+	var hits hitsResponse
+	topQuery := rangeQuery(now.AddDate(0, 0, -30), now)
+	topQuery.Set("limit", strconv.Itoa(5))
+
+	calls := []func() error{
+		func() error { return c.get(ctx, "/api/v0/stats/total", rangeQuery(midnight, now), &today) },
+		func() error {
+			return c.get(ctx, "/api/v0/stats/total", rangeQuery(midnight.AddDate(0, 0, -6), now), &week)
+		},
+		func() error {
+			return c.get(ctx, "/api/v0/stats/total", rangeQuery(now.AddDate(0, 0, -30), now), &month)
+		},
+		func() error { return c.get(ctx, "/api/v0/stats/hits", topQuery, &hits) },
+	}
+	errs := make([]error, len(calls))
+	var wg sync.WaitGroup
+	for i, call := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = call()
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return Snapshot{}, err
+	}
+
+	snap := Snapshot{
+		Enabled:   true,
+		Dashboard: c.BaseURL,
+		Today:     today.Total,
+		Week:      week.Total,
+		Month:     month.Total,
+		Daily:     []Day{},
+		TopPages:  []Page{},
+		UpdatedAt: now,
+	}
+	for _, d := range week.Stats {
+		snap.Daily = append(snap.Daily, Day{Day: d.Day, Count: d.Daily})
+	}
+	for _, h := range hits.Hits {
+		snap.TopPages = append(snap.TopPages, Page{Path: h.Path, Title: h.Title, Count: h.Count})
+	}
+	return snap, nil
+}
+
+// Poll busca os dados a cada intervalo até ctx ser cancelado, chamando
+// publish a cada atualização (com sucesso ou erro). Em caso de erro, o
+// último resumo válido é mantido e só o campo Error muda.
+func (c *Client) Poll(ctx context.Context, every time.Duration, publish func(Snapshot)) {
+	var last Snapshot
+	update := func() {
+		fctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		snap, err := c.Fetch(fctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			last.Enabled, last.Dashboard, last.Error = true, c.BaseURL, err.Error()
+			publish(last)
+			return
+		}
+		last = snap
+		publish(last)
+	}
+
+	update()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			update()
+		}
+	}
+}

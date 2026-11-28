@@ -59,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/services/{id}", s.auth(s.removeService))
 	mux.HandleFunc("POST /api/services/{id}/check", s.auth(s.triggerCheck))
 	mux.HandleFunc("GET /api/alerts", s.listAlerts)
+	mux.HandleFunc("GET /api/analytics", s.getAnalytics)
 	mux.HandleFunc("GET /api/events", s.events)
 
 	return s.logRequests(mux)
@@ -111,6 +112,10 @@ func (s *Server) triggerCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "agendado"})
+}
+
+func (s *Server) getAnalytics(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.store.Analytics())
 }
 
 func (s *Server) listAlerts(w http.ResponseWriter, _ *http.Request) {
