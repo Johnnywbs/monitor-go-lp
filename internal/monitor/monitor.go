@@ -223,18 +223,31 @@ func (m *Monitor) runCheck(ctx context.Context, svc check.Service) {
 // Detector, por isso o Detector não precisa de mutex.
 func (m *Monitor) aggregate(ctx context.Context) {
 	defer m.wg.Done()
+	last := make(map[string]check.Status) // último status registrado no log
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case id := <-m.removed:
 			m.detector.Forget(id)
+			delete(last, id)
 		case r := <-m.results:
 			svc, ok := m.opt.Store.Record(r)
 			if !ok {
 				continue
 			}
-			m.opt.Logger.Debug("verificação", "servico", svc.ID, "status", r.Status, "ms", r.LatencyMS)
+			// Mudanças de estado (inclusive a primeira verificação) aparecem
+			// no terminal; cada verificação individual só com -v.
+			level := slog.LevelDebug
+			if prev, seen := last[svc.ID]; !seen || prev != r.Status {
+				level = slog.LevelInfo
+				last[svc.ID] = r.Status
+			}
+			attrs := []any{"servico", svc.Name, "status", r.Status, "ms", int(r.LatencyMS + 0.5)}
+			if r.Error != "" {
+				attrs = append(attrs, "erro", r.Error)
+			}
+			m.opt.Logger.Log(ctx, level, "verificação", attrs...)
 			if a, ok := m.detector.Observe(svc, r); ok {
 				m.opt.Store.AddAlert(a)
 				select {

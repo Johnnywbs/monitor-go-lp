@@ -77,9 +77,12 @@ func main() {
 	slog.SetDefault(logger)
 
 	services, err := loadConfig(*cfgPath)
-	if err != nil && !(errors.Is(err, os.ErrNotExist) && !*once) {
-		logger.Error("erro ao ler configuração", "erro", err)
+	if err != nil {
+		logger.Error("erro ao ler configuração", "arquivo", *cfgPath, "erro", err)
 		os.Exit(1)
+	}
+	if len(services) == 0 {
+		logger.Warn("nenhum serviço na configuração; cadastre pelo painel", "arquivo", *cfgPath)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -123,7 +126,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
-		logger.Info("painel disponível", "url", "http://localhost"+*addr, "servicos", len(services))
+		logger.Info("painel disponível; abra no navegador (Ctrl+C para sair)", "url", "http://localhost"+*addr, "servicos", len(services))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("servidor web", "erro", err)
 			stop()
