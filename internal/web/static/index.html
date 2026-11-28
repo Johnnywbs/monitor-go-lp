@@ -95,6 +95,12 @@
   ol.pages li { margin: 3px 0; } ol.pages li > div { display: flex; justify-content: space-between; gap: 10px; }
   ol.pages em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol.pages span { font-family: var(--mono); color: var(--muted); }
+  .vsub { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; }
+  .hbar { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 12px; margin: 4px 0; }
+  .hbar .track { grid-column: 1 / -1; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
+  .hbar .track i { display: block; height: 100%; background: var(--accent); }
+  .hbar span:nth-child(2) { font-family: var(--mono); color: var(--muted); }
+  .vcols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   .vfoot { margin-top: 10px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
   .vfoot a { color: var(--muted); }
   .verr { color: var(--slow); font-size: 12px; margin-top: 8px; }
@@ -306,9 +312,21 @@ function renderVisits(v) {
     ${daily.length ? `<div class="vbars">${daily.map(d => `<div style="height:${(100 * d.count / maxD).toFixed(1)}%" title="${esc(d.day)}: ${d.count}"></div>`).join("")}</div>
     <div class="vdays">${daily.map(d => `<span>${wd(d.day)}</span>`).join("")}</div>` : ""}
     ${top.length ? `<ol class="pages">${top.map(p => `<li><div><em title="${esc(p.path)}">${esc(p.title || p.path)}</em><span>${p.count}</span></div></li>`).join("")}</ol>` : ""}
+    ${statBlock("Dispositivos", v.devices)}
+    ${(v.systems || []).length || (v.browsers || []).length ? `<div class="vcols"><div>${statBlock("Sistemas", v.systems)}</div><div>${statBlock("Navegadores", v.browsers)}</div></div>` : ""}
     ${v.error ? `<div class="verr">${esc(v.error)}</div>` : ""}
     <div class="vfoot"><span>${v.updated_at && !v.updated_at.startsWith("0001") ? "atualizado " + ago(v.updated_at) : "aguardando…"}</span>
       ${v.dashboard ? `<a href="${esc(v.dashboard)}" target="_blank" rel="noopener">GoatCounter ↗</a>` : ""}</div>`;
+}
+// Lista com barra proporcional e porcentagem do total da categoria.
+function statBlock(title, list) {
+  if (!list || !list.length) return "";
+  const total = list.reduce((a, x) => a + x.count, 0) || 1;
+  return `<div class="vsub">${title}</div>` + list.map(x => {
+    const pct = 100 * x.count / total;
+    return `<div class="hbar"><span>${esc(x.name)}</span><span>${pct.toFixed(0)}%</span>
+      <div class="track"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
+  }).join("");
 }
 async function loadVisits() { renderVisits(await (await fetch("/api/analytics")).json()); }
 

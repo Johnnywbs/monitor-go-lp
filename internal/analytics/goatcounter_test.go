@@ -38,10 +38,21 @@ func fakeGoatCounter(t *testing.T, calls *atomic.Int32) *httptest.Server {
 			json.NewEncoder(w).Encode(map[string]any{"hits": []map[string]any{
 				{"path": "/monitor-go-lp/", "title": "Sentinela", "count": 42},
 			}})
+		case "/api/v0/stats/sizes":
+			json.NewEncoder(w).Encode(map[string]any{"stats": []map[string]any{
+				{"id": "phone", "name": "Phones", "count": 5}, {"id": "pc", "name": "Computer monitors", "count": 2},
+			}})
+		case "/api/v0/stats/systems", "/api/v0/stats/browsers":
+			json.NewEncoder(w).Encode(map[string]any{"stats": []map[string]any{{"name": "Android", "count": 5}}})
 		default:
 			http.NotFound(w, r)
 		}
 	}))
+}
+
+func TestMain(m *testing.M) {
+	RequestGap = 5 * time.Millisecond // testes rápidos
+	m.Run()
 }
 
 func TestFetch(t *testing.T) {
@@ -55,8 +66,11 @@ func TestFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 4 {
-		t.Fatalf("esperava 4 chamadas à API, foram %d", calls.Load())
+	if calls.Load() != 7 {
+		t.Fatalf("esperava 7 chamadas à API, foram %d", calls.Load())
+	}
+	if len(snap.Devices) != 2 || snap.Devices[0].Name != "Celular" || snap.Devices[0].Count != 5 || snap.Systems[0].Name != "Android" {
+		t.Fatalf("dispositivos: %+v sistemas: %+v", snap.Devices, snap.Systems)
 	}
 	if snap.Today != 3 || snap.Week != 21 || snap.Month != 90 {
 		t.Fatalf("totais: hoje=%d semana=%d mês=%d", snap.Today, snap.Week, snap.Month)

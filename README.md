@@ -61,7 +61,8 @@ Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das v
 O monitor acessa o site de fora e não enxerga visitantes. As visitas são contadas pelo
 [GoatCounter](https://www.goatcounter.com) (gratuito, sem cookies), cujo script está no `docs/index.html`;
 o Sentinela consulta a API dele a cada 5 minutos (`-analytics-interval`) e mostra no painel
-acessos de hoje, 7 e 30 dias, o gráfico diário e as páginas mais vistas.
+acessos de hoje, 7 e 30 dias, o gráfico diário, as páginas mais vistas e os dispositivos (tipo de tela),
+sistemas e navegadores dos últimos 30 dias. As consultas à API são espaçadas para respeitar o limite de 4 por segundo.
 
 1. Crie a conta em goatcounter.com; o código é o `CODIGO` de `CODIGO.goatcounter.com`.
 2. Gere uma chave em *[seu usuário] → API* com permissão de leitura de estatísticas.

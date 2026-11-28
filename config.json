@@ -9,10 +9,10 @@
       "watch_content": true
     },
     {
-      "name": "API do GitHub",
+      "name": "GitHub",
       "kind": "http",
-      "target": "https://api.github.com",
-      "interval": "30s"
+      "target": "https://github.com",
+      "interval": "60s"
     },
     {
       "name": "UnB",

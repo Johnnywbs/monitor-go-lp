@@ -28,6 +28,9 @@ type Snapshot struct {
 	Month     int       `json:"month"` // últimos 30 dias
 	Daily     []Day     `json:"daily"` // últimos 7 dias, um por dia
 	TopPages  []Page    `json:"top_pages"`
+	Devices   []Stat    `json:"devices"`  // tipo de tela: celular, tablet, computador
+	Systems   []Stat    `json:"systems"`  // sistema operacional
+	Browsers  []Stat    `json:"browsers"` // navegador
 	UpdatedAt time.Time `json:"updated_at"`
 	Error     string    `json:"error,omitempty"`
 }
@@ -43,6 +46,22 @@ type Page struct {
 	Path  string `json:"path"`
 	Title string `json:"title,omitempty"`
 	Count int    `json:"count"`
+}
+
+// Stat é a contagem de visitantes de uma categoria (ex.: "Android").
+type Stat struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// deviceNames traduz as faixas de tamanho de tela do GoatCounter.
+var deviceNames = map[string]string{
+	"Phones":                           "Celular",
+	"Large phones, small tablets":      "Celular grande / tablet pequeno",
+	"Tablets and small laptops":        "Tablet / notebook pequeno",
+	"Computer monitors":                "Computador",
+	"Computer monitors larger than HD": "Monitor grande",
+	"(unknown)":                        "Desconhecido",
 }
 
 // Client consulta a API de um site do GoatCounter.
@@ -70,6 +89,28 @@ type totalResponse struct {
 		Day   string `json:"day"`
 		Daily int    `json:"daily"`
 	} `json:"stats"`
+}
+
+type statsResponse struct {
+	Stats []struct {
+		Name  string `json:"name"`
+		Count int    `json:"count"`
+	} `json:"stats"`
+}
+
+func (r statsResponse) list(rename map[string]string) []Stat {
+	out := []Stat{}
+	for _, st := range r.Stats {
+		name := st.Name
+		if t, ok := rename[name]; ok {
+			name = t
+		}
+		if name == "" {
+			name = "Desconhecido"
+		}
+		out = append(out, Stat{Name: name, Count: st.Count})
+	}
+	return out
 }
 
 type hitsResponse struct {
@@ -141,17 +182,28 @@ func rangeQuery(start, end time.Time) url.Values {
 	}
 }
 
-// Fetch busca hoje, 7 dias (com a série diária), 30 dias e as páginas
-// mais vistas. As quatro consultas são independentes, então rodam em
-// goroutines paralelas; o primeiro erro é devolvido.
+// RequestGap é o intervalo mínimo entre o início de duas consultas: a API
+// do GoatCounter aceita 4 requisições por segundo.
+var RequestGap = 300 * time.Millisecond
+
+// Fetch busca hoje, 7 dias (com a série diária), 30 dias, as páginas mais
+// vistas e os dispositivos, sistemas e navegadores dos últimos 30 dias.
+// As consultas são independentes e rodam em goroutines paralelas, mas
+// cada uma espera um "tique" de um time.Ticker antes de começar, o que
+// limita a taxa de requisições (rate limiting).
 func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
 	now := c.Now()
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 
 	var today, week, month totalResponse
 	var hits hitsResponse
-	topQuery := rangeQuery(now.AddDate(0, 0, -30), now)
-	topQuery.Set("limit", strconv.Itoa(5))
+	var sizes, systems, browsers statsResponse
+	last30 := func(limit int) url.Values {
+		q := rangeQuery(now.AddDate(0, 0, -30), now)
+		q.Set("limit", strconv.Itoa(limit))
+		return q
+	}
+	topQuery := last30(5)
 
 	calls := []func() error{
 		func() error { return c.get(ctx, "/api/v0/stats/total", rangeQuery(midnight, now), &today) },
@@ -162,13 +214,26 @@ func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
 			return c.get(ctx, "/api/v0/stats/total", rangeQuery(now.AddDate(0, 0, -30), now), &month)
 		},
 		func() error { return c.get(ctx, "/api/v0/stats/hits", topQuery, &hits) },
+		func() error { return c.get(ctx, "/api/v0/stats/sizes", last30(6), &sizes) },
+		func() error { return c.get(ctx, "/api/v0/stats/systems", last30(5), &systems) },
+		func() error { return c.get(ctx, "/api/v0/stats/browsers", last30(5), &browsers) },
 	}
 	errs := make([]error, len(calls))
+	tick := time.NewTicker(RequestGap) // limitador de taxa compartilhado
+	defer tick.Stop()
 	var wg sync.WaitGroup
 	for i, call := range calls {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if i > 0 { // a primeira sai na hora; as demais esperam a vez
+				select {
+				case <-tick.C:
+				case <-ctx.Done():
+					errs[i] = ctx.Err()
+					return
+				}
+			}
 			errs[i] = call()
 		}()
 	}
@@ -187,6 +252,9 @@ func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
 		Month:     month.Total,
 		Daily:     []Day{},
 		TopPages:  []Page{},
+		Devices:   sizes.list(deviceNames),
+		Systems:   systems.list(nil),
+		Browsers:  browsers.list(nil),
 		UpdatedAt: now,
 	}
 	for _, d := range week.Stats {
