@@ -1,0 +1,10 @@
+{
+  "services": [
+    { "name": "Site do projeto", "kind": "http", "target": "https://johnnywbs.github.io/sentinela/", "interval": "30s", "contains": "Sentinela" },
+    { "name": "Go (go.dev)", "kind": "http", "target": "https://go.dev", "interval": "30s" },
+    { "name": "API do GitHub", "kind": "http", "target": "https://api.github.com", "interval": "30s" },
+    { "name": "UnB", "kind": "http", "target": "https://www.unb.br", "interval": "60s", "slow_threshold": "3s" },
+    { "name": "GitHub (TCP 443)", "kind": "tcp", "target": "github.com:443", "interval": "30s" },
+    { "name": "DNS Google (TCP 53)", "kind": "tcp", "target": "8.8.8.8:53", "interval": "30s" }
+  ]
+}

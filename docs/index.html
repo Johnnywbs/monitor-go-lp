@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinela · Monitor de disponibilidade em Go · CIC0093</title>
+<meta name="description" content="Sentinela: monitor de disponibilidade de serviços web escrito em Go. Projeto da disciplina CIC0093 - Linguagens de Programação (UnB).">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%2300add8'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #fbfaf7; --ink: #1b1f24; --muted: #5b6570; --line: #e4e1da; --soft: #f1efe9;
+    --go: #00add8; --go-ink: #007d9c; --up: #2f9e44; --down: #d64545; --slow: #c08a00;
+    --code-bg: #0f1419; --code-ink: #e6edf3;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 70px; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.65 var(--sans); }
+  a { color: var(--go-ink); }
+  nav { position: sticky; top: 0; z-index: 5; background: rgba(251,250,247,.92); backdrop-filter: blur(6px);
+        border-bottom: 1px solid var(--line); }
+  nav .in { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: flex; gap: 22px; align-items: center; overflow-x: auto; }
+  nav .brand { font-weight: 700; white-space: nowrap; text-decoration: none; color: var(--ink); }
+  nav .brand span { color: var(--go); }
+  nav a.l { color: var(--muted); text-decoration: none; font-size: 14px; white-space: nowrap; }
+  nav a.l:hover { color: var(--ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  header.hero { padding: 72px 0 56px; border-bottom: 1px solid var(--line); }
+  .eyebrow { font-family: var(--mono); font-size: 13px; color: var(--go-ink); letter-spacing: .4px; text-transform: uppercase; }
+  h1 { font-size: clamp(36px, 6vw, 60px); line-height: 1.05; margin: 14px 0 18px; letter-spacing: -1px; }
+  h1 em { font-style: normal; color: var(--go); }
+  .lead { font-size: 20px; color: var(--muted); max-width: 720px; margin: 0; }
+  .cta { display: flex; gap: 12px; margin-top: 30px; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 15px;
+         border: 1px solid var(--ink); color: var(--ink); }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+  .meta { display: flex; gap: 28px; margin-top: 38px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+  .meta b { display: block; color: var(--ink); font-size: 15px; }
+  section { padding: 64px 0; border-bottom: 1px solid var(--line); }
+  h2 { font-size: 32px; letter-spacing: -.5px; margin: 6px 0 14px; line-height: 1.15; }
+  h3 { font-size: 20px; margin: 34px 0 8px; }
+  .num { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+  p.intro { color: var(--muted); max-width: 760px; margin-top: 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  @media (max-width: 860px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 20px 22px; }
+  .card h4 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; font-size: 15px; color: var(--muted); }
+  .steps { counter-reset: s; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 0; list-style: none; }
+  @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } }
+  .steps li { counter-increment: s; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; font-size: 15px; }
+  .steps li::before { content: counter(s, decimal-leading-zero); font-family: var(--mono); color: var(--go-ink); font-size: 13px; display: block; }
+  .steps b { display: block; font-size: 16px; margin: 2px 0 4px; }
+  .steps code { font-size: 13px; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  pre { tab-size: 4; background: var(--code-bg); color: var(--code-ink); padding: 18px 20px; border-radius: 8px; overflow-x: auto;
+        font: 13.5px/1.6 var(--mono); margin: 12px 0 8px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .k { color: #ff7b72; } .t { color: #79c0ff; } .s { color: #a5d6ff; } .c { color: #8b949e; font-style: italic; } .n { color: #d2a8ff; } .f { color: #ffa657; }
+  .file { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 18px; }
+  .why { font-size: 15px; color: var(--muted); margin: 4px 0 0; }
+  ol.timeline { list-style: none; padding: 0; margin: 28px 0 0; border-left: 2px solid var(--line); }
+  ol.timeline li { position: relative; padding: 0 0 22px 26px; }
+  ol.timeline li::before { content: ""; position: absolute; left: -7px; top: 8px; width: 12px; height: 12px; border-radius: 50%;
+                           background: var(--paper); border: 2px solid var(--go); }
+  ol.timeline li.now::before { background: var(--go); }
+  ol.timeline time { font-family: var(--mono); font-size: 13px; color: var(--go-ink); display: block; }
+  ol.timeline b { font-size: 17px; }
+  ol.timeline p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--soft); font-size: 13px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  .tscroll { overflow-x: auto; }
+  @media (max-width: 600px) { .bar { grid-template-columns: 90px 1fr 70px; } body { font-size: 16px; } }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 22px 0 0; }
+  .tabs button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 99px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .panel[hidden] { display: none; }
+  .bench { display: grid; gap: 10px; margin: 20px 0 6px; max-width: 640px; }
+  .bar { display: grid; grid-template-columns: 120px 1fr 80px; gap: 12px; align-items: center; font-size: 14px; }
+  .bar .track { background: var(--soft); border-radius: 4px; height: 22px; overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--go); }
+  .bar .fill.seq { background: #9aa4ad; }
+  .bar span:last-child { font-family: var(--mono); text-align: right; }
+  figure { margin: 24px 0 0; }
+  figure img { width: 100%; border-radius: 8px; border: 1px solid var(--line); display: block; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; }
+  .diagram { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 22px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .note { border-left: 3px solid var(--go); background: #fff; padding: 12px 16px; font-size: 15px; color: var(--muted); margin-top: 20px; }
+  footer { padding: 40px 0 60px; color: var(--muted); font-size: 14px; }
+  ul.clean { padding-left: 20px; } ul.clean li { margin: 6px 0; }
+</style>
+</head>
+<body>
+
+<nav><div class="in">
+  <a class="brand" href="#topo"><span>●</span> Sentinela</a>
+  <a class="l" href="#projeto">Projeto</a>
+  <a class="l" href="#historico">Histórico</a>
+  <a class="l" href="#dominio">Domínio e premissas</a>
+  <a class="l" href="#construtores">Construtores</a>
+  <a class="l" href="#codigo">Código do grupo</a>
+  <a class="l" href="#concorrencia">Concorrência</a>
+  <a class="l" href="#painel">Painel</a>
+  <a class="l" href="#executar">Executar</a>
+</div></nav>
+
+<header class="hero" id="topo"><div class="wrap">
+  <div class="eyebrow">CIC0093 · Linguagens de Programação · UnB</div>
+  <h1>Sentinela: monitor de disponibilidade de serviços web em <em>Go</em></h1>
+  <p class="lead">Verifica periodicamente se sites, APIs e portas TCP estão respondendo, mede o tempo de resposta,
+     registra o histórico, mostra tudo em um painel ao vivo e emite alertas quando algo cai, usando goroutines e channels.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/Johnnywbs/sentinela">Código no GitHub</a>
+    <a class="btn" href="#executar">Como executar</a>
+  </div>
+  <div class="meta">
+    <div><b>Linguagem</b>Go 1.22 ou mais novo</div>
+    <div><b>Dependências externas</b>nenhuma (só biblioteca padrão)</div>
+    <div><b>Verificações</b>HTTP e TCP</div>
+    <div><b>Alertas</b>painel, log, webhook e e-mail</div>
+  </div>
+</div></header>
+
+<!-- ================================================================ -->
+<section id="projeto"><div class="wrap">
+  <div class="num">01</div>
+  <h2>O projeto</h2>
+  <p class="intro">Imagine monitorar 50 sites. Se um deles demora 5 segundos para responder, um monitor sequencial
+     atrasa todos os outros. No Sentinela cada serviço é verificado por sua própria goroutine, e os resultados
+     chegam a um ponto central por channels. A proposta foi dividida em seis etapas, todas implementadas:</p>
+  <ol class="steps">
+    <li><b>Cadastro dos serviços</b>Arquivo <code>config.json</code> e formulário no painel (<code>POST /api/services</code>), com validação e valores padrão.</li>
+    <li><b>Verificação periódica</b>Uma goroutine por serviço com <code>time.Ticker</code>; botão “verificar agora” via channel de disparo.</li>
+    <li><b>Medição e registro</b>Latência de cada verificação, histórico em buffer circular genérico e registro opcional em arquivo JSON Lines.</li>
+    <li><b>Identificação de falhas</b>Timeout, erro de DNS/conexão, código HTTP inesperado, texto esperado ausente e lentidão acima do limite.</li>
+    <li><b>Painel web</b>HTML servido pelo próprio binário; atualização em tempo real por Server-Sent Events, com gráfico de latência e uptime.</li>
+    <li><b>Sistema de alertas</b>Alerta após N falhas seguidas e aviso de recuperação; notificação no painel, no log, por webhook e por e-mail (SMTP).</li>
+  </ol>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="historico"><div class="wrap">
+  <div class="num">02</div>
+  <h2>Histórico e versões da linguagem</h2>
+  <p class="intro">Go nasceu no Google como resposta a problemas práticos de engenharia em larga escala: builds de C++
+     que levavam muito tempo, dependências difíceis de gerenciar e servidores que precisavam lidar com milhares de
+     conexões simultâneas.</p>
+  <ol class="timeline">
+    <li><time>2007</time><b>Início do projeto no Google</b>
+      <p>Robert Griesemer, Rob Pike e Ken Thompson começam a desenhar a linguagem. Thompson é coautor do Unix e da linguagem B; Pike trabalhou no Plan 9 e no UTF-8.</p></li>
+    <li><time>10/11/2009</time><b>Anúncio público e código aberto</b>
+      <p>Go é apresentado como uma linguagem de sistemas com compilação rápida, coleta de lixo e concorrência nativa.</p></li>
+    <li><time>28/03/2012</time><b>Go 1.0</b>
+      <p>Primeira versão estável, com a <em>promessa de compatibilidade Go 1</em>: programas escritos para Go 1 continuam compilando nas versões seguintes.</p></li>
+    <li><time>2015 · Go 1.5</time><b>Compilador escrito em Go</b>
+      <p>Compilador e runtime deixam de usar C (self-hosting) e o coletor de lixo passa a ser concorrente, com pausas curtas.</p></li>
+    <li><time>2018 · Go 1.11</time><b>Módulos</b>
+      <p>Surge o <code>go.mod</code>, sistema oficial de dependências e versionamento.</p></li>
+    <li><time>2022 · Go 1.18</time><b>Genéricos</b>
+      <p>Parâmetros de tipo em funções e tipos, a maior mudança da linguagem desde a 1.0. O Sentinela usa genéricos no buffer circular <code>Ring[T]</code>.</p></li>
+    <li><time>2023 · Go 1.21</time><b><code>min</code>, <code>max</code>, <code>clear</code> e <code>log/slog</code></b>
+      <p>Novas funções embutidas e log estruturado na biblioteca padrão, ambos usados no projeto.</p></li>
+    <li><time>2024 · Go 1.22 e 1.23</time><b>Laço mais seguro, rotas HTTP e iteradores</b>
+      <p>A variável do <code>for</code> passa a ser nova a cada iteração (fim de um bug clássico com goroutines); o <code>net/http</code> aceita rotas como <code>GET /api/services/{id}</code>; a 1.23 traz iteradores com <code>range</code> sobre funções. A 1.22 é a versão mínima do Sentinela.</p></li>
+    <li><time>2025 · Go 1.24 e 1.25</time><b>Desempenho e containers</b>
+      <p>Mapas reimplementados com Swiss Tables (1.24); <code>GOMAXPROCS</code> passa a respeitar o limite de CPU de containers e chega o pacote <code>testing/synctest</code> (1.25).</p></li>
+    <li><time>02/2026 · Go 1.26</time><b>Green Tea GC</b>
+      <p>O novo coletor de lixo Green Tea vira padrão e <code>new</code> passa a aceitar uma expressão, como <code>new(int64(300))</code>.</p></li>
+    <li class="now"><time>19/08/2026 · Go 1.27 (atual)</time><b>Métodos genéricos e <code>encoding/json/v2</code></b>
+      <p>Métodos podem declarar seus próprios parâmetros de tipo; o novo pacote JSON sai do modo experimental e entra o pacote <code>uuid</code>. A correção mais recente é a 1.27.4, de 10/11/2026.</p></li>
+  </ol>
+  <div class="note">Go segue um ciclo fixo de duas versões por ano (fevereiro e agosto), e cada versão recebe correções até a
+    chegada da segunda versão seguinte.</div>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="dominio"><div class="wrap">
+  <div class="num">03</div>
+  <h2>Domínio de aplicação, usuário característico e premissas de projeto</h2>
+
+  <div class="grid2">
+    <div>
+      <h3>Domínio de aplicação</h3>
+      <ul class="clean">
+        <li><b>Servidores e serviços de rede</b>: APIs, microsserviços, proxies e gateways.</li>
+        <li><b>Infraestrutura de nuvem</b>: Docker, Kubernetes, Terraform, Prometheus e etcd são escritos em Go.</li>
+        <li><b>Ferramentas de linha de comando</b>: um binário único, sem dependências, fácil de distribuir.</li>
+        <li><b>Monitoramento e observabilidade</b>, exatamente o domínio do Sentinela.</li>
+      </ul>
+      <p class="why">Go não é a escolha típica para interfaces gráficas nativas, jogos com motor próprio ou sistemas de
+        tempo real rígido, por causa do coletor de lixo e da ausência de um ecossistema forte nessas áreas.</p>
+    </div>
+    <div>
+      <h3>Usuário característico</h3>
+      <ul class="clean">
+        <li>Engenheiros de back-end que constroem serviços que precisam atender muitas requisições ao mesmo tempo.</li>
+        <li>Times de infraestrutura, DevOps e SRE que escrevem ferramentas, agentes e operadores.</li>
+        <li>Equipes grandes, em que muitas pessoas leem e mantêm o mesmo código. A linguagem favorece código uniforme e legível em vez de expressividade máxima.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Premissas de projeto da linguagem</h3>
+  <div class="grid3">
+    <div class="card"><h4>Simplicidade</h4><p>Apenas 25 palavras-chave, uma única estrutura de repetição (<code>for</code>) e poucas formas de fazer a mesma coisa.</p></div>
+    <div class="card"><h4>Compilação rápida</h4><p>Gerenciamento explícito de dependências e importações não usadas são erro de compilação. Gera um executável nativo e estático.</p></div>
+    <div class="card"><h4>Tipagem estática com inferência</h4><p>Erros de tipo aparecem antes da execução, mas <code>x := 10</code> dispensa repetir o tipo.</p></div>
+    <div class="card"><h4>Concorrência no estilo CSP</h4><p>Goroutines leves e channels. O lema: <em>“não comunique compartilhando memória; compartilhe memória comunicando”.</em></p></div>
+    <div class="card"><h4>Composição, não herança</h4><p>Não existem classes. Há structs, métodos e interfaces satisfeitas implicitamente, sem <code>implements</code>.</p></div>
+    <div class="card"><h4>Erros como valores</h4><p>Não há exceções para fluxo normal: funções devolvem <code>(resultado, error)</code> e o erro é tratado ali mesmo.</p></div>
+    <div class="card"><h4>Coleta de lixo</h4><p>Memória gerenciada automaticamente, com coletor concorrente de baixa pausa, adequado a processos que rodam por muito tempo.</p></div>
+    <div class="card"><h4>Ferramentas padronizadas</h4><p><code>gofmt</code>, <code>go vet</code>, <code>go test</code> e o detector de condições de corrida (<code>-race</code>) vêm com a linguagem.</p></div>
+    <div class="card"><h4>Compatibilidade</h4><p>A promessa Go 1 garante que código antigo continua compilando, o que dá estabilidade a projetos longos.</p></div>
+  </div>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="construtores"><div class="wrap">
+  <div class="num">04</div>
+  <h2>Construtores da linguagem</h2>
+  <p class="intro">Tipos de dados, declarações, comandos e funções, ilustrados sempre que possível com trechos do próprio Sentinela.</p>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="tipos">Tipos de dados</button>
+    <button role="tab" aria-selected="false" data-tab="decl">Declarações</button>
+    <button role="tab" aria-selected="false" data-tab="cmd">Comandos</button>
+    <button role="tab" aria-selected="false" data-tab="func">Funções e métodos</button>
+  </div>
+
+  <div class="panel" id="tab-tipos">
+    <h3>Tipos de dados</h3>
+    <div class="tscroll"><table>
+      <tr><th>Categoria</th><th>Tipos</th><th>Uso no Sentinela</th></tr>
+      <tr><td>Básicos</td><td><code>bool</code>, <code>string</code>, <code>int</code>…<code>int64</code>, <code>uint</code>…, <code>float32/64</code>, <code>complex64/128</code>, <code>byte</code>, <code>rune</code></td><td>latência em <code>float64</code>, código HTTP em <code>int</code></td></tr>
+      <tr><td>Array e slice</td><td><code>[3]string</code> (tamanho fixo), <code>[]T</code> (dinâmico)</td><td>histórico de resultados <code>[]check.Result</code></td></tr>
+      <tr><td>Map</td><td><code>map[K]V</code></td><td>verificador por tipo: <code>map[Kind]Checker</code></td></tr>
+      <tr><td>Struct</td><td>agrupamento de campos, com <em>tags</em> para JSON</td><td><code>Service</code>, <code>Result</code>, <code>Alert</code></td></tr>
+      <tr><td>Ponteiro</td><td><code>*T</code> (sem aritmética de ponteiros)</td><td><code>*store.Store</code> compartilhado</td></tr>
+      <tr><td>Função</td><td>funções são valores de primeira classe</td><td><code>NotifierFunc</code>, middlewares</td></tr>
+      <tr><td>Interface</td><td>conjunto de métodos, satisfeito implicitamente</td><td><code>Checker</code>, <code>Notifier</code></td></tr>
+      <tr><td>Channel</td><td><code>chan T</code>, <code>&lt;-chan T</code>, com ou sem buffer</td><td>resultados, alertas, semáforo, disparo manual</td></tr>
+      <tr><td>Genéricos</td><td><code>[T any]</code>, restrições por interface</td><td>buffer circular <code>Ring[T]</code></td></tr>
+    </table></div>
+    <div class="file">internal/check/types.go: tipo definido + enumeração com iota + método</div>
+<pre><code class="go">type Status int
+
+const (
+	StatusUnknown  Status = iota // 0
+	StatusUp                     // 1
+	StatusDegraded               // 2
+	StatusDown                   // 3
+)
+
+// Implementa fmt.Stringer: qualquer Status pode ser impresso pelo nome.
+func (s Status) String() string { return statusNames[s] }
+
+type Service struct {
+	ID       string   `json:"id"`
+	Kind     Kind     `json:"kind"`
+	Target   string   `json:"target"`
+	Interval Duration `json:"interval"`
+	Contains string   `json:"contains,omitempty"`
+}</code></pre>
+  </div>
+
+  <div class="panel" id="tab-decl" hidden>
+    <h3>Declarações</h3>
+    <ul class="clean">
+      <li><code>var x int</code> declara com o <em>valor zero</em> do tipo (0, "", nil, false). Não existe variável sem inicialização.</li>
+      <li><code>x := expr</code> é a declaração curta, com tipo inferido, válida dentro de funções.</li>
+      <li><code>const</code> com <code>iota</code> para enumerações; <code>type</code> para novos tipos; <code>func</code> para funções e métodos.</li>
+      <li>Visibilidade pela inicial: <code>Store</code> é exportado e <code>entry</code> é privado ao pacote. Não há <code>public</code> ou <code>private</code>.</li>
+      <li>Variável local ou import não usados são <b>erro de compilação</b>.</li>
+    </ul>
+    <div class="file">cmd/sentinela/main.go: bloco var com declaração curta</div>
+<pre><code class="go">var (
+	cfgPath   = flag.String("config", "config.json", "arquivo JSON com os serviços")
+	threshold = flag.Int("threshold", 2, "falhas consecutivas antes de alertar")
+	once      = flag.Bool("once", false, "verificar todos os serviços uma vez e sair")
+)
+
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()</code></pre>
+  </div>
+
+  <div class="panel" id="tab-cmd" hidden>
+    <h3>Comandos (estruturas de controle)</h3>
+    <ul class="clean">
+      <li><code>if</code> aceita uma instrução de inicialização: <code>if err := f(); err != nil { … }</code>.</li>
+      <li><code>for</code> é o único laço: estilo C, estilo <em>while</em>, infinito e <code>for i, v := range</code>.</li>
+      <li><code>switch</code> não “cai” para o próximo caso (sem <code>break</code>), aceita condições e tem a forma <code>switch x := v.(type)</code>.</li>
+      <li><code>select</code> espera em vários channels ao mesmo tempo; <code>go</code> inicia uma goroutine; <code>defer</code> agenda execução para o fim da função.</li>
+    </ul>
+    <div class="file">internal/check/checker.go: switch sem expressão classificando a resposta</div>
+<pre><code class="go">switch {
+case err != nil:
+	r.Status, r.Error = StatusDown, "erro ao ler resposta: "+describeErr(err)
+case svc.ExpectedStatus != 0 &amp;&amp; resp.StatusCode != svc.ExpectedStatus:
+	r.Status = StatusDown
+case svc.Contains != "" &amp;&amp; !bytes.Contains(body, []byte(svc.Contains)):
+	r.Status = StatusDown
+	r.Error = fmt.Sprintf("conteúdo esperado %q não encontrado", svc.Contains)
+default:
+	r.Status = classifyLatency(svc, r.Latency)
+}</code></pre>
+    <div class="file">internal/check/types.go: switch de tipo</div>
+<pre><code class="go">switch x := v.(type) {
+case float64: // 30 → 30 segundos
+	d.Duration = time.Duration(x * float64(time.Second))
+case string:  // "1m30s"
+	d.Duration, err = time.ParseDuration(x)
+}</code></pre>
+  </div>
+
+  <div class="panel" id="tab-func" hidden>
+    <h3>Funções e métodos</h3>
+    <ul class="clean">
+      <li><b>Múltiplos retornos</b>, usados para o par <code>(valor, error)</code>.</li>
+      <li><b>Métodos</b> são funções com receptor; o receptor ponteiro (<code>*T</code>) permite alterar o valor.</li>
+      <li><b>Closures</b>: funções anônimas que capturam variáveis do escopo.</li>
+      <li><b>Funções genéricas</b> com parâmetros de tipo.</li>
+      <li><b>Funções variádicas</b>: <code>func Join(errs ...error)</code>.</li>
+    </ul>
+    <div class="file">internal/web/server.go: middleware é uma função que recebe e devolve função (closure)</div>
+<pre><code class="go">func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if s.token != "" &amp;&amp; subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+			writeError(w, http.StatusUnauthorized, errors.New("token inválido"))
+			return
+		}
+		next(w, r)
+	}
+}</code></pre>
+    <div class="file">internal/store/store.go: método com dois retornos</div>
+<pre><code class="go">func (s *Store) Record(r check.Result) (check.Service, bool) {
+	s.mu.Lock()
+	e, ok := s.entries[r.ServiceID] // "comma ok": o serviço ainda existe?
+	if !ok {
+		s.mu.Unlock()
+		return check.Service{}, false
+	}
+	e.history.Push(r)
+	…
+}</code></pre>
+  </div>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="codigo"><div class="wrap">
+  <div class="num">05</div>
+  <h2>Exemplos de código feitos pelo grupo</h2>
+  <p class="intro">Os trechos abaixo são do código do Sentinela (versões resumidas). Cada um mostra um recurso da linguagem resolvendo uma parte do problema.</p>
+
+  <h3>1. Interface implícita: HTTP e TCP com o mesmo contrato</h3>
+  <p class="why">O monitor só conhece a interface. Para adicionar um novo tipo de verificação, basta criar um tipo com o método <code>Check</code>.</p>
+  <div class="file">internal/check/checker.go</div>
+<pre><code class="go">type Checker interface {
+	Check(ctx context.Context, svc Service) Result
+}
+
+type TCPChecker struct{ Dialer net.Dialer }
+
+func (t *TCPChecker) Check(ctx context.Context, svc Service) Result {
+	ctx, cancel := context.WithTimeout(ctx, svc.Timeout.Duration)
+	defer cancel()
+
+	start := time.Now()
+	conn, err := t.Dialer.DialContext(ctx, "tcp", svc.Target)
+	r := newResult(svc, start)
+	if err != nil {
+		r.Status, r.Error = StatusDown, describeErr(err)
+		return r
+	}
+	conn.Close()
+	r.Status = classifyLatency(svc, r.Latency)
+	return r
+}</code></pre>
+
+  <h3>2. Uma goroutine por serviço, com <code>select</code></h3>
+  <p class="why">Cada serviço tem seu laço independente. O <code>select</code> espera ao mesmo tempo pelo relógio, pelo botão “verificar agora” e pelo cancelamento.</p>
+  <div class="file">internal/monitor/monitor.go</div>
+<pre><code class="go">func (m *Monitor) watch(ctx context.Context, svc check.Service, trigger &lt;-chan struct{}) {
+	defer m.wg.Done()
+	ticker := time.NewTicker(svc.Interval.Duration)
+	defer ticker.Stop()
+
+	m.runCheck(ctx, svc) // primeira verificação imediata
+	for {
+		select {
+		case &lt;-ctx.Done(): // serviço removido ou programa encerrando
+			return
+		case &lt;-ticker.C:   // chegou a hora
+			m.runCheck(ctx, svc)
+		case &lt;-trigger:    // usuário clicou em "verificar"
+			m.runCheck(ctx, svc)
+		}
+	}
+}</code></pre>
+
+  <h3>3. Channel com buffer como semáforo</h3>
+  <p class="why">Limita quantas verificações ficam em andamento ao mesmo tempo (padrão: 32), mesmo com centenas de serviços.</p>
+<pre><code class="go">sem := make(chan struct{}, opt.MaxConcurrency)
+
+func (m *Monitor) runCheck(ctx context.Context, svc check.Service) {
+	select {
+	case m.sem &lt;- struct{}{}: // ocupa uma vaga (bloqueia se todas estiverem ocupadas)
+	case &lt;-ctx.Done():
+		return
+	}
+	r := m.opt.Checkers[svc.Kind].Check(ctx, svc)
+	&lt;-m.sem // libera a vaga
+
+	m.results &lt;- r // envia ao agregador
+}</code></pre>
+
+  <h3>4. Agregador: um único dono do estado</h3>
+  <p class="why">Todas as goroutines enviam para o mesmo channel; só o agregador decide alertas. Por isso o detector de falhas não precisa de mutex.</p>
+<pre><code class="go">func (m *Monitor) aggregate(ctx context.Context) {
+	defer m.wg.Done()
+	for {
+		select {
+		case &lt;-ctx.Done():
+			return
+		case r := &lt;-m.results:
+			svc, ok := m.opt.Store.Record(r)
+			if !ok {
+				continue // serviço removido durante a verificação
+			}
+			if a, ok := m.detector.Observe(svc, r); ok {
+				m.opt.Store.AddAlert(a) // aparece no painel na hora
+				m.alerts &lt;- a           // e-mail/webhook em outra goroutine
+			}
+		}
+	}
+}</code></pre>
+
+  <h3>5. Genéricos: buffer circular para o histórico</h3>
+  <p class="why">O mesmo código guarda o histórico de resultados (<code>Ring[check.Result]</code>) e a lista de alertas (<code>Ring[alert.Alert]</code>).</p>
+  <div class="file">internal/store/ring.go</div>
+<pre><code class="go">type Ring[T any] struct {
+	buf  []T
+	next int
+	full bool
+}
+
+func NewRing[T any](n int) *Ring[T] {
+	return &amp;Ring[T]{buf: make([]T, max(n, 1))}
+}
+
+func (r *Ring[T]) Push(v T) {
+	r.buf[r.next] = v
+	r.next = (r.next + 1) % len(r.buf)
+	if r.next == 0 {
+		r.full = true
+	}
+}</code></pre>
+
+  <h3>6. Sequencial × concorrente com <code>sync.WaitGroup</code></h3>
+  <p class="why">Usado pela flag <code>-once</code>, que permite comparar os dois modelos na prática.</p>
+<pre><code class="go">var wg sync.WaitGroup
+for i, s := range svcs {
+	wg.Add(1)
+	go func() { // desde o Go 1.22, i e s são novas a cada iteração
+		defer wg.Done()
+		results[i] = checkers[s.Kind].Check(ctx, s) // cada goroutine escreve no próprio índice
+	}()
+}
+wg.Wait()</code></pre>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="concorrencia"><div class="wrap">
+  <div class="num">06</div>
+  <h2>Arquitetura e uso de concorrência</h2>
+  <p class="intro">Concorrência não significa que tudo roda fisicamente no mesmo instante: o escalonador do Go distribui
+     as goroutines entre as threads do sistema operacional (modelo M:N), e uma goroutine bloqueada esperando a rede
+     não ocupa uma thread de CPU.</p>
+
+  <div class="diagram">
+  <svg viewBox="0 0 960 330" role="img" aria-label="Diagrama: goroutines por serviço enviam resultados por um channel ao agregador, que atualiza o Store e envia alertas ao notificador">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5b6570"/></marker></defs>
+    <g font-family="system-ui, sans-serif" font-size="14">
+      <g fill="#e6f7fb" stroke="#00add8">
+        <rect x="20" y="20" width="190" height="48" rx="6"/><rect x="20" y="82" width="190" height="48" rx="6"/>
+        <rect x="20" y="144" width="190" height="48" rx="6"/><rect x="20" y="206" width="190" height="48" rx="6"/>
+      </g>
+      <g fill="#1b1f24" text-anchor="middle">
+        <text x="115" y="41">goroutine · serviço 1</text><text x="115" y="58" font-size="12" fill="#5b6570">Ticker + select</text>
+        <text x="115" y="103">goroutine · serviço 2</text><text x="115" y="120" font-size="12" fill="#5b6570">Ticker + select</text>
+        <text x="115" y="165">goroutine · serviço 3</text><text x="115" y="182" font-size="12" fill="#5b6570">Ticker + select</text>
+        <text x="115" y="227">goroutine · serviço N</text><text x="115" y="244" font-size="12" fill="#5b6570">Ticker + select</text>
+      </g>
+      <rect x="20" y="272" width="190" height="40" rx="6" fill="#fff" stroke="#c9c4b8" stroke-dasharray="4 3"/>
+      <text x="115" y="297" text-anchor="middle" fill="#5b6570" font-size="13">semáforo: chan struct{} (32)</text>
+      <g stroke="#5b6570" stroke-width="1.5" fill="none" marker-end="url(#a)">
+        <path d="M210 44 C 260 44, 260 137, 300 137"/><path d="M210 106 C 255 106, 260 137, 300 137"/>
+        <path d="M210 168 C 255 168, 260 137, 300 137"/><path d="M210 230 C 260 230, 260 137, 300 137"/>
+      </g>
+      <rect x="302" y="112" width="150" height="50" rx="6" fill="#fff" stroke="#1b1f24"/>
+      <text x="377" y="134" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13">chan Result</text>
+      <text x="377" y="151" text-anchor="middle" font-size="12" fill="#5b6570">buffer 64</text>
+      <path d="M452 137 L 508 137" stroke="#5b6570" stroke-width="1.5" marker-end="url(#a)"/>
+      <rect x="510" y="102" width="170" height="70" rx="6" fill="#1b1f24"/>
+      <text x="595" y="132" text-anchor="middle" fill="#fff" font-weight="600">agregador</text>
+      <text x="595" y="152" text-anchor="middle" fill="#c9d1d9" font-size="12">Store + Detector</text>
+      <path d="M680 120 C 720 120, 720 60, 750 60" stroke="#5b6570" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+      <path d="M680 155 C 720 155, 720 215, 750 215" stroke="#5b6570" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
+      <rect x="752" y="30" width="190" height="62" rx="6" fill="#fff" stroke="#2f9e44"/>
+      <text x="847" y="56" text-anchor="middle">painel web</text>
+      <text x="847" y="75" text-anchor="middle" font-size="12" fill="#5b6570">API JSON + Server-Sent Events</text>
+      <rect x="752" y="184" width="190" height="62" rx="6" fill="#fff" stroke="#d64545"/>
+      <text x="847" y="210" text-anchor="middle">chan Alert → notificador</text>
+      <text x="847" y="229" text-anchor="middle" font-size="12" fill="#5b6570">log · webhook · e-mail</text>
+    </g>
+  </svg>
+  </div>
+
+  <h3>Resultado medido</h3>
+  <p class="why">Teste automatizado do projeto (<code>TestCheckAllConcurrentIsFaster</code>): 10 serviços que levam 100 ms cada.</p>
+  <div class="bench">
+    <div class="bar"><span>Concorrente</span><span class="track"><span class="fill" style="width:10%;display:block"></span></span><span>≈100 ms</span></div>
+    <div class="bar"><span>Sequencial</span><span class="track"><span class="fill seq" style="width:100%;display:block"></span></span><span>≈1004 ms</span></div>
+  </div>
+  <p class="why">No modo concorrente, o tempo total é o do serviço mais lento, e não a soma de todos.</p>
+
+  <h3>Corretude</h3>
+  <ul class="clean">
+    <li>Testes de unidade e integração para os verificadores HTTP/TCP, a detecção de alertas, o armazenamento, o monitor e a API (<code>go test ./...</code>).</li>
+    <li>Toda a suíte roda com o detector de condições de corrida: <code>go test -race ./...</code>.</li>
+    <li>Um teste garante que um serviço lento <b>não atrasa</b> os outros.</li>
+    <li>Encerramento limpo: <code>Ctrl+C</code> cancela o <code>context</code>, todas as goroutines terminam e o <code>WaitGroup</code> confirma.</li>
+  </ul>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="painel"><div class="wrap">
+  <div class="num">07</div>
+  <h2>Painel</h2>
+  <p class="intro">Cada cartão mostra estado, latência atual e média, uptime e um gráfico das últimas verificações, com
+     as falhas marcadas em vermelho. Os alertas aparecem na lateral e como notificação na tela.</p>
+  <figure>
+    <img src="img/painel_down.webp" alt="Painel do Sentinela com cinco serviços, dois offline, e um alerta de queda da API de demonstração" loading="lazy">
+    <figcaption>API de demonstração derrubada de propósito: após 2 falhas seguidas, o alerta aparece no painel.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/painel_ok.webp" alt="Painel do Sentinela após a recuperação da API de demonstração" loading="lazy">
+    <figcaption>Segundos depois, a API volta e o Sentinela emite o alerta de recuperação com o tempo fora do ar.</figcaption>
+  </figure>
+</div></section>
+
+<!-- ================================================================ -->
+<section id="executar"><div class="wrap">
+  <div class="num">08</div>
+  <h2>Como executar</h2>
+  <p class="intro">Requer Go 1.22 ou mais novo. Nenhuma biblioteca externa é necessária.</p>
+<pre><code class="sh"># clonar e rodar o painel (http://localhost:8080)
+git clone https://github.com/Johnnywbs/sentinela
+cd sentinela
+go run ./cmd/sentinela -config config.json
+
+# verificar tudo uma vez e comparar os modos
+go run ./cmd/sentinela -config config.json -once
+go run ./cmd/sentinela -config config.json -once -sequential
+
+# testes, com detector de condições de corrida
+go test -race ./...</code></pre>
+
+  <h3>Demonstração de alertas</h3>
+<pre><code class="sh"># terminal 1: API de testes que pode ser derrubada
+go run ./cmd/demo-api
+
+# terminal 2: monitor apontando para ela
+go run ./cmd/sentinela -config config.demo.json
+
+# terminal 3: provocar falhas
+curl -X POST "localhost:9090/admin/mode?m=down"   # 503
+curl -X POST "localhost:9090/admin/mode?m=slow"   # 3 s de atraso
+curl -X POST "localhost:9090/admin/mode?m=ok"     # recupera</code></pre>
+
+  <h3>Alertas por e-mail e webhook</h3>
+<pre><code class="sh">export SENTINELA_WEBHOOK="https://discord.com/api/webhooks/…"   # Discord, Slack, Google Chat…
+export SMTP_ADDR="smtp.gmail.com:587" SMTP_USER="voce@gmail.com" SMTP_PASS="senha-de-app"
+export ALERT_EMAIL_TO="equipe@exemplo.com"
+go run ./cmd/sentinela -config config.json</code></pre>
+  <div class="note">Este site também é monitorado pelo Sentinela: o <code>config.json</code> do repositório verifica esta
+    página e exige que o texto “Sentinela” apareça na resposta.</div>
+</div></section>
+
+<footer><div class="wrap">
+  Sentinela · Projeto da disciplina CIC0093 - Linguagens de Programação · Universidade de Brasília<br>
+  Equipe: Jonathas Wancler Borges dos Santos<!-- adicionar demais integrantes aqui -->
+</div></footer>
+
+<script>
+// Abas dos construtores
+document.querySelectorAll(".tabs button").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", b === btn));
+  document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== "tab-" + btn.dataset.tab);
+}));
+
+// Realce de sintaxe mínimo para Go e shell (sem dependências)
+const KW = "break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var";
+const TY = "any bool byte error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 true false nil iota";
+const BI = "append cap clear close copy delete len make max min new panic print println recover";
+const re = new RegExp([
+  "(\\/\\/[^\\n]*|#[^\\n]*)",                       // 1 comentário
+  "(`[^`]*`|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])')", // 2 string
+  "\\b(" + KW.split(" ").join("|") + ")\\b",       // 3 palavra-chave
+  "\\b(" + TY.split(" ").join("|") + ")\\b",       // 4 tipo
+  "\\b(" + BI.split(" ").join("|") + ")(?=\\()",   // 5 builtin
+  "\\b(\\d+(?:\\.\\d+)?)\\b"                         // 6 número
+].join("|"), "g");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+document.querySelectorAll("pre code").forEach(el => {
+  const src = el.textContent, isGo = el.classList.contains("go");
+  let out = "", last = 0;
+  src.replace(re, (m, c, s, k, t, b, n, off) => {
+    out += esc(src.slice(last, off)); last = off + m.length;
+    if (c && (isGo ? c.startsWith("//") : c.startsWith("#"))) out += `<span class="c">${esc(m)}</span>`;
+    else if (s) out += `<span class="s">${esc(m)}</span>`;
+    else if (isGo && k) out += `<span class="k">${m}</span>`;
+    else if (isGo && t) out += `<span class="t">${m}</span>`;
+    else if (isGo && b) out += `<span class="f">${m}</span>`;
+    else if (isGo && n) out += `<span class="n">${m}</span>`;
+    else out += esc(m);
+    return m;
+  });
+  el.innerHTML = out + esc(src.slice(last));
+});
+</script>
+</body>
+</html>

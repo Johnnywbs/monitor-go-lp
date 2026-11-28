@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinela · painel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%2300add8'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171e26; --panel-2: #1e2731; --line: #2a3540;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #00add8;
+    --up: #3fb950; --slow: #d29922; --down: #f85149; --unknown: #6e7681;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 24px; padding: 18px 28px;
+           border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  h1 span { color: var(--accent); }
+  .counts { display: flex; gap: 18px; font-family: var(--mono); font-size: 14px; }
+  .counts b { font-size: 18px; margin-right: 4px; }
+  .live { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--unknown); display: inline-block; }
+  .live.on i { background: var(--up); box-shadow: 0 0 0 3px rgba(63,185,80,.2); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding: 24px 28px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-content: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--unknown);
+          border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card.s-online { border-left-color: var(--up); }
+  .card.s-lento { border-left-color: var(--slow); }
+  .card.s-offline { border-left-color: var(--down); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .name { font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .target { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+  .pill { font-size: 12px; padding: 2px 9px; border-radius: 99px; font-weight: 600; white-space: nowrap;
+          background: var(--panel-2); color: var(--unknown); }
+  .pill.online { color: var(--up); } .pill.lento { color: var(--slow); } .pill.offline { color: var(--down); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-family: var(--mono); }
+  .stats div { background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
+  .stats small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
+  .stats b { font-size: 15px; }
+  svg.spark { width: 100%; height: 42px; display: block; }
+  .err { color: var(--down); font-size: 13px; font-family: var(--mono); min-height: 1em; }
+  .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  .foot .actions { display: flex; gap: 6px; }
+  .kind { font-family: var(--mono); text-transform: uppercase; font-size: 11px; border: 1px solid var(--line);
+          border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+           padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #001018; border-color: var(--accent); font-weight: 600; }
+  button.danger:hover { border-color: var(--down); color: var(--down); }
+  aside { display: flex; flex-direction: column; gap: 20px; }
+  section.box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  section.box h2 { font-size: 14px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  form { display: grid; gap: 8px; }
+  label { font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
+  input, select { width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                  padding: 7px 9px; font: inherit; font-size: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #formMsg { font-size: 13px; min-height: 1em; }
+  ul.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow: auto; }
+  ul.alerts li { font-size: 13px; border-left: 3px solid var(--down); padding: 4px 0 4px 10px; }
+  ul.alerts li.recovered { border-left-color: var(--up); }
+  ul.alerts time { color: var(--muted); font-family: var(--mono); font-size: 11px; display: block; }
+  .empty { color: var(--muted); font-size: 14px; }
+  #toasts { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; z-index: 10; }
+  .toast { background: var(--panel-2); border: 1px solid var(--down); border-radius: 8px; padding: 12px 14px;
+           max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: in .2s ease-out; }
+  .toast.recovered { border-color: var(--up); }
+  @keyframes in { from { transform: translateY(10px); opacity: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>●</span> Sentinela</h1>
+  <div class="counts">
+    <span style="color:var(--up)"><b id="cUp">0</b>online</span>
+    <span style="color:var(--slow)"><b id="cSlow">0</b>lentos</span>
+    <span style="color:var(--down)"><b id="cDown">0</b>offline</span>
+  </div>
+  <div class="live" id="live"><i></i><span>conectando…</span></div>
+</header>
+
+<main>
+  <div class="grid" id="grid"><p class="empty">Carregando serviços…</p></div>
+  <aside>
+    <section class="box">
+      <h2>Alertas</h2>
+      <ul class="alerts" id="alerts"><li class="empty" style="border:0">Nenhum alerta ainda.</li></ul>
+    </section>
+    <section class="box">
+      <h2>Cadastrar serviço</h2>
+      <form id="form">
+        <label>Nome <input name="name" placeholder="Site do projeto" required></label>
+        <div class="row">
+          <label>Tipo
+            <select name="kind"><option value="http">HTTP</option><option value="tcp">TCP</option></select>
+          </label>
+          <label>Intervalo <input name="interval" value="30s"></label>
+        </div>
+        <label>Alvo <input name="target" placeholder="https://exemplo.com ou host:443" required></label>
+        <div class="row">
+          <label>Status esperado <input name="expected_status" type="number" placeholder="2xx/3xx"></label>
+          <label>Limite lento <input name="slow_threshold" value="2s"></label>
+        </div>
+        <label>Texto que deve aparecer (opcional) <input name="contains"></label>
+        <button class="primary" type="submit">Adicionar</button>
+        <div id="formMsg"></div>
+      </form>
+    </section>
+  </aside>
+</main>
+<div id="toasts"></div>
+
+<script>
+const HISTORY = 60;
+const state = new Map();   // id -> summary (com history)
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function token() { return sessionStorage.getItem("sentinela-token") || ""; }
+async function api(method, path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (token()) headers.Authorization = "Bearer " + token();
+  let res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) {
+    const t = prompt("Este painel exige um token para alterações:");
+    if (t) { sessionStorage.setItem("sentinela-token", t); return api(method, path, body); }
+  }
+  return res;
+}
+
+function ago(iso) {
+  if (!iso) return "—";
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+  if (s < 60) return `há ${s}s`;
+  if (s < 3600) return `há ${Math.floor(s / 60)}min`;
+  return `há ${Math.floor(s / 3600)}h`;
+}
+const ms = (v) => v == null ? "—" : v < 10 ? v.toFixed(1) : Math.round(v).toString();
+
+function sparkline(hist) {
+  const w = 300, h = 42, pad = 3;
+  if (!hist || hist.length === 0) return `<svg class="spark" viewBox="0 0 ${w} ${h}"></svg>`;
+  const vals = hist.map(r => r.latency_ms);
+  const maxV = Math.max(...vals, 1);
+  const step = hist.length > 1 ? (w - pad * 2) / (hist.length - 1) : 0;
+  const pts = hist.map((r, i) => [pad + i * step, h - pad - (r.latency_ms / maxV) * (h - pad * 2)]);
+  const line = pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
+  const fails = hist.map((r, i) => (r.status === "offline")
+      ? `<rect x="${(pts[i][0] - 2).toFixed(1)}" y="0" width="4" height="${h}" fill="var(--down)" opacity=".55"/>` : "").join("");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    ${fails}<polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+}
+
+function card(s) {
+  const st = s.status, last = s.last || {};
+  return `<div class="card s-${st}" id="svc-${esc(s.service.id)}">
+    <div class="top"><span class="name" title="${esc(s.service.name)}">${esc(s.service.name)}</span>
+      <span class="pill ${st}">${esc(st)}</span></div>
+    <div class="target"><span class="kind">${esc(s.service.kind)}</span>${esc(s.service.target)}</div>
+    <div class="stats">
+      <div><small>agora (ms)</small><b>${ms(last.latency_ms)}</b></div>
+      <div><small>média (ms)</small><b>${ms(s.avg_latency_ms || null)}</b></div>
+      <div><small>uptime</small><b>${s.checks ? s.uptime_pct.toFixed(1) + "%" : "—"}</b></div>
+    </div>
+    ${sparkline(s.history)}
+    <div class="err">${esc(last.error || "")}</div>
+    <div class="foot">
+      <span data-ago="${esc(last.checked_at || "")}">${ago(last.checked_at)} · ${s.checks} verif. · a cada ${esc(s.service.interval)}</span>
+      <span class="actions"><button data-check="${esc(s.service.id)}">verificar</button>
+            <button class="danger" data-del="${esc(s.service.id)}">remover</button></span>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const list = [...state.values()].sort((a, b) => a.service.name.localeCompare(b.service.name));
+  $("#grid").innerHTML = list.length ? list.map(card).join("") : `<p class="empty">Nenhum serviço cadastrado.</p>`;
+  let up = 0, slow = 0, down = 0;
+  for (const s of list) { if (s.status === "online") up++; else if (s.status === "lento") slow++; else if (s.status === "offline") down++; }
+  $("#cUp").textContent = up; $("#cSlow").textContent = slow; $("#cDown").textContent = down;
+  document.title = (down ? `(${down} offline) ` : "") + "Sentinela · painel";
+}
+
+async function loadServices() {
+  const res = await fetch("/api/services?history=1");
+  const list = (await res.json()) || [];
+  state.clear();
+  for (const s of list) { s.history = (s.history || []).slice(-HISTORY); state.set(s.service.id, s); }
+  render();
+}
+
+function alertItem(a) {
+  return `<li class="${a.kind}"><time>${new Date(a.at).toLocaleString("pt-BR")}</time>${esc(a.message)}</li>`;
+}
+async function loadAlerts() {
+  const list = (await (await fetch("/api/alerts")).json()) || [];
+  if (list.length) $("#alerts").innerHTML = list.map(alertItem).join("");
+}
+
+function toast(a) {
+  const el = document.createElement("div");
+  el.className = "toast " + a.kind;
+  el.innerHTML = `<b>${a.kind === "down" ? "🔴 Fora do ar" : "🟢 Recuperado"}</b><br>${esc(a.message)}`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 8000);
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(a.kind === "down" ? `${a.service_name} está fora do ar` : `${a.service_name} voltou`, { body: a.message });
+  }
+}
+
+function connect() {
+  const es = new EventSource("/api/events");
+  const live = $("#live");
+  es.onopen = () => { live.classList.add("on"); live.querySelector("span").textContent = "ao vivo"; };
+  es.onerror = () => { live.classList.remove("on"); live.querySelector("span").textContent = "reconectando…"; };
+  es.addEventListener("result", (e) => {
+    const sum = JSON.parse(e.data);
+    const prev = state.get(sum.service.id);
+    sum.history = ((prev && prev.history) || []).concat(sum.last ? [sum.last] : []).slice(-HISTORY);
+    state.set(sum.service.id, sum);
+    render();
+  });
+  es.addEventListener("alert", (e) => {
+    const a = JSON.parse(e.data);
+    const ul = $("#alerts");
+    if (ul.querySelector(".empty")) ul.innerHTML = "";
+    ul.insertAdjacentHTML("afterbegin", alertItem(a));
+    toast(a);
+  });
+  es.addEventListener("services", loadServices);
+}
+
+$("#grid").addEventListener("click", async (e) => {
+  const c = e.target.dataset.check, d = e.target.dataset.del;
+  if (c) await api("POST", `/api/services/${encodeURIComponent(c)}/check`);
+  if (d && confirm(`Remover "${state.get(d)?.service.name}"?`)) await api("DELETE", `/api/services/${encodeURIComponent(d)}`);
+});
+
+$("#form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target), body = {};
+  for (const [k, v] of f.entries()) if (v !== "") body[k] = k === "expected_status" ? Number(v) : v;
+  const res = await api("POST", "/api/services", body);
+  const msg = $("#formMsg");
+  if (res.ok) { msg.style.color = "var(--up)"; msg.textContent = "Serviço adicionado."; e.target.reset(); }
+  else { msg.style.color = "var(--down)"; msg.textContent = (await res.json()).error || "Erro ao adicionar."; }
+});
+
+setInterval(() => document.querySelectorAll("[data-ago]").forEach(el => {
+  const t = el.textContent.split(" · "); t[0] = ago(el.dataset.ago); el.textContent = t.join(" · ");
+}), 1000);
+
+if ("Notification" in window && Notification.permission === "default") {
+  document.addEventListener("click", () => Notification.requestPermission(), { once: true });
+}
+
+loadServices().then(loadAlerts).then(connect);
+</script>
+</body>
+</html>

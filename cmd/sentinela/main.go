@@ -1,0 +1,198 @@
+// Sentinela: monitor de disponibilidade de serviços web.
+//
+// Uso:
+//
+//	sentinela -config config.json             # painel em http://localhost:8080
+//	sentinela -config config.json -once       # verifica tudo uma vez (concorrente)
+//	sentinela -config config.json -once -sequential
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Johnnywbs/sentinela/internal/alert"
+	"github.com/Johnnywbs/sentinela/internal/check"
+	"github.com/Johnnywbs/sentinela/internal/monitor"
+	"github.com/Johnnywbs/sentinela/internal/store"
+	"github.com/Johnnywbs/sentinela/internal/web"
+)
+
+type config struct {
+	Services []check.Service `json:"services"`
+}
+
+func loadConfig(path string) ([]check.Service, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var c config
+	dec := json.NewDecoder(f)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return c.Services, nil
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	var (
+		cfgPath    = flag.String("config", "config.json", "arquivo JSON com os serviços")
+		addr       = flag.String("addr", env("SENTINELA_ADDR", ":8080"), "endereço do painel web")
+		threshold  = flag.Int("threshold", 2, "falhas consecutivas antes de alertar")
+		maxConc    = flag.Int("max-concurrency", 32, "máximo de verificações simultâneas")
+		histSize   = flag.Int("history", 120, "resultados guardados por serviço")
+		resultsOut = flag.String("results", "", "arquivo JSONL para registrar cada verificação")
+		once       = flag.Bool("once", false, "verificar todos os serviços uma vez e sair")
+		sequential = flag.Bool("sequential", false, "com -once: verificar um de cada vez (para comparar)")
+		verbose    = flag.Bool("v", false, "log detalhado")
+	)
+	flag.Parse()
+
+	level := slog.LevelInfo
+	if *verbose {
+		level = slog.LevelDebug
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	slog.SetDefault(logger)
+
+	services, err := loadConfig(*cfgPath)
+	if err != nil && !(errors.Is(err, os.ErrNotExist) && !*once) {
+		logger.Error("erro ao ler configuração", "erro", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if *once {
+		os.Exit(runOnce(ctx, services, !*sequential))
+	}
+
+	st := store.New(*histSize)
+	if *resultsOut != "" {
+		f, err := os.OpenFile(*resultsOut, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			logger.Error("erro ao abrir arquivo de resultados", "erro", err)
+			os.Exit(1)
+		}
+		defer f.Close()
+		st.SetResultLog(f)
+	}
+
+	mon := monitor.New(monitor.Options{
+		Store:          st,
+		Notifier:       buildNotifier(logger),
+		Threshold:      *threshold,
+		MaxConcurrency: *maxConc,
+		Logger:         logger,
+	})
+	for _, svc := range services {
+		if _, err := mon.Add(svc); err != nil {
+			logger.Error("serviço ignorado", "servico", svc.Name, "erro", err)
+		}
+	}
+	if err := mon.Start(ctx); err != nil {
+		logger.Error("falha ao iniciar", "erro", err)
+		os.Exit(1)
+	}
+
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           web.New(st, mon, os.Getenv("SENTINELA_TOKEN"), logger).Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		logger.Info("painel disponível", "url", "http://localhost"+*addr, "servicos", len(services))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("servidor web", "erro", err)
+			stop()
+		}
+	}()
+
+	<-ctx.Done()
+	logger.Info("encerrando…")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	mon.Wait()
+}
+
+// buildNotifier monta os canais de alerta a partir de variáveis de ambiente.
+func buildNotifier(logger *slog.Logger) alert.Notifier {
+	n := alert.Multi{alert.LogNotifier{Logger: logger}}
+	if url := os.Getenv("SENTINELA_WEBHOOK"); url != "" {
+		n = append(n, alert.WebhookNotifier{URL: url})
+		logger.Info("alertas por webhook ativados")
+	}
+	if addr := os.Getenv("SMTP_ADDR"); addr != "" {
+		to := strings.Split(os.Getenv("ALERT_EMAIL_TO"), ",")
+		n = append(n, alert.EmailNotifier{
+			Addr:     addr,
+			Username: os.Getenv("SMTP_USER"),
+			Password: os.Getenv("SMTP_PASS"),
+			From:     env("SMTP_FROM", os.Getenv("SMTP_USER")),
+			To:       to,
+		})
+		logger.Info("alertas por e-mail ativados", "para", to)
+	}
+	return n
+}
+
+func runOnce(ctx context.Context, services []check.Service, concurrent bool) int {
+	valid := services[:0]
+	for _, s := range services {
+		if err := s.Normalize(); err != nil {
+			fmt.Fprintf(os.Stderr, "ignorando %q: %v\n", s.Name, err)
+			continue
+		}
+		valid = append(valid, s)
+	}
+	start := time.Now()
+	results := monitor.CheckAll(ctx, check.Defaults(), valid, concurrent)
+	elapsed := time.Since(start)
+
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "SERVIÇO\tTIPO\tSTATUS\tLATÊNCIA\tDETALHE")
+	down := 0
+	for i, r := range results {
+		if !r.Status.OK() {
+			down++
+		}
+		detail := r.Error
+		if detail == "" && r.StatusCode != 0 {
+			detail = fmt.Sprintf("HTTP %d", r.StatusCode)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%.0f ms\t%s\n", valid[i].Name, valid[i].Kind, r.Status, r.LatencyMS, detail)
+	}
+	tw.Flush()
+	mode := "concorrente (goroutines)"
+	if !concurrent {
+		mode = "sequencial"
+	}
+	fmt.Printf("\n%d serviço(s) em %s — modo %s\n", len(results), elapsed.Round(time.Millisecond), mode)
+	if down > 0 {
+		return 1
+	}
+	return 0
+}
