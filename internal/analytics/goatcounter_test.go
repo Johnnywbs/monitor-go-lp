@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,4 +84,17 @@ func TestBadTokenAndPoll(t *testing.T) {
 		t.Fatal("Poll não publicou")
 	}
 	cancel()
+}
+
+func TestErrorMessageFromAPI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"error":"unknown token"}`))
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: "x", HTTP: srv.Client(), Now: time.Now}
+	_, err := c.Fetch(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unknown token") || strings.Count(err.Error(), "recusou") != 1 {
+		t.Fatalf("erro = %v", err)
+	}
 }

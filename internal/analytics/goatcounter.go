@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -98,13 +99,39 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("GoatCounter recusou o token (HTTP %d): confira GOATCOUNTER_TOKEN e as permissões da chave", resp.StatusCode)
+		return fmt.Errorf("GoatCounter recusou o token (HTTP %d: %s); confira GOATCOUNTER_TOKEN e as permissões da chave",
+			resp.StatusCode, apiMessage(body))
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return errors.New("limite de requisições do GoatCounter atingido; tentando de novo no próximo ciclo")
 	case resp.StatusCode >= 300:
 		return fmt.Errorf("GoatCounter respondeu HTTP %d: %.200s", resp.StatusCode, body)
 	}
 	return json.Unmarshal(body, out)
+}
+
+// apiMessage extrai a explicação que o GoatCounter manda nos erros
+// ({"error": "..."} ou {"errors": {...}}); se não houver, usa o corpo cru.
+func apiMessage(body []byte) string {
+	var e struct {
+		Error  string         `json:"error"`
+		Errors map[string]any `json:"errors"`
+	}
+	if json.Unmarshal(body, &e) == nil {
+		if e.Error != "" {
+			return e.Error
+		}
+		if len(e.Errors) > 0 {
+			return fmt.Sprint(e.Errors)
+		}
+	}
+	msg := strings.TrimSpace(string(body))
+	if len(msg) > 200 {
+		msg = msg[:200]
+	}
+	if msg == "" {
+		return "sem detalhes"
+	}
+	return msg
 }
 
 func rangeQuery(start, end time.Time) url.Values {
@@ -146,8 +173,10 @@ func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
 		}()
 	}
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		return Snapshot{}, err
+	for _, err := range errs { // as consultas costumam falhar pelo mesmo motivo: mostra só o primeiro erro
+		if err != nil {
+			return Snapshot{}, err
+		}
 	}
 
 	snap := Snapshot{
