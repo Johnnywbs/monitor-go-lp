@@ -73,6 +73,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/services/{id}", s.auth(s.removeService))
 	mux.HandleFunc("POST /api/services/{id}/check", s.auth(s.triggerCheck))
 	mux.HandleFunc("GET /api/alerts", s.listAlerts)
+	mux.HandleFunc("GET /api/logs", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.store.LogStats())
+	})
 	mux.HandleFunc("GET /api/analytics", s.getAnalytics)
 	mux.HandleFunc("GET /api/analytics/{period}", s.getVisitDetails)
 	mux.HandleFunc("GET /api/events", s.events)

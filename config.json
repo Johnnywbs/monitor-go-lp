@@ -9,6 +9,14 @@
       "watch_content": true
     },
     {
+      "name": "Sistema de login",
+      "kind": "http",
+      "target": "http://localhost:8081/login",
+      "interval": "15s",
+      "contains": "Entrar",
+      "slow_threshold": "1s"
+    },
+    {
       "name": "GitHub",
       "kind": "http",
       "target": "https://github.com",
@@ -32,6 +40,21 @@
       "kind": "tcp",
       "target": "8.8.8.8:53",
       "interval": "30s"
+    }
+  ],
+  "logs": [
+    {
+      "name": "Sistema de login",
+      "path": "logs/access.log",
+      "login_path": "/login",
+      "ignore_paths": [
+        "/health"
+      ],
+      "window": "5m",
+      "failed_logins": 5,
+      "denied": 10,
+      "error_rate_pct": 10,
+      "error_min_requests": 20
     }
   ]
 }

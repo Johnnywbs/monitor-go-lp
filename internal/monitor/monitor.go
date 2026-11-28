@@ -150,6 +150,17 @@ func (m *Monitor) Trigger(id string) error {
 	return nil
 }
 
+// Raise registra um alerta vindo de fora das verificações (por exemplo,
+// da leitura de logs) e o envia pelos mesmos canais de notificação.
+func (m *Monitor) Raise(a alert.Alert) {
+	m.opt.Store.AddAlert(a)
+	select {
+	case m.alerts <- a:
+	default:
+		m.opt.Logger.Error("fila de alertas cheia; alerta descartado", "origem", a.ServiceName)
+	}
+}
+
 // Start inicia o agregador, o notificador e uma goroutine por serviço.
 func (m *Monitor) Start(ctx context.Context) error {
 	m.mu.Lock()

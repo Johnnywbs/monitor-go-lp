@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -25,28 +26,30 @@ import (
 	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
 	"github.com/Johnnywbs/monitor-go-lp/internal/analytics"
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/logwatch"
 	"github.com/Johnnywbs/monitor-go-lp/internal/monitor"
 	"github.com/Johnnywbs/monitor-go-lp/internal/store"
 	"github.com/Johnnywbs/monitor-go-lp/internal/web"
 )
 
 type config struct {
-	Services []check.Service `json:"services"`
+	Services []check.Service   `json:"services"`
+	Logs     []logwatch.Source `json:"logs"`
 }
 
-func loadConfig(path string) ([]check.Service, error) {
+func loadConfig(path string) (config, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return config{}, err
 	}
 	defer f.Close()
 	var c config
 	dec := json.NewDecoder(f)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return config{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return c.Services, nil
+	return c, nil
 }
 
 func env(key, def string) string {
@@ -78,7 +81,8 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	slog.SetDefault(logger)
 
-	services, err := loadConfig(*cfgPath)
+	cfg, err := loadConfig(*cfgPath)
+	services := cfg.Services
 	if err != nil {
 		logger.Error("erro ao ler configuração", "arquivo", *cfgPath, "erro", err)
 		os.Exit(1)
@@ -122,6 +126,24 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Leitura de logs: uma goroutine Watch por arquivo (que por sua vez
+	// usa outra goroutine para acompanhar o arquivo).
+	var logsWG sync.WaitGroup
+	for _, src := range cfg.Logs {
+		if err := src.Normalize(); err != nil {
+			logger.Error("log ignorado", "erro", err)
+			continue
+		}
+		logger.Info("lendo log de acesso", "nome", src.Name, "arquivo", src.Path)
+		logsWG.Add(1)
+		go func() {
+			defer logsWG.Done()
+			logwatch.Watch(ctx, src, 2*time.Second, func(f logwatch.Finding) {
+				mon.Raise(findingToAlert(f))
+			}, st.SetLogStats)
+		}()
+	}
+
 	// Acessos ao site via GoatCounter (opcional): uma goroutine atualiza
 	// o total de hoje periodicamente; os detalhes são buscados sob demanda.
 	var visits web.VisitsSource
@@ -163,6 +185,27 @@ func main() {
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	mon.Wait()
+	logsWG.Wait()
+}
+
+// findingToAlert converte um achado da leitura de logs em alerta.
+func findingToAlert(f logwatch.Finding) alert.Alert {
+	kind := alert.KindSecurity
+	switch {
+	case f.Rule == logwatch.RuleErrors && f.Resolved:
+		kind = alert.KindRecovered
+	case f.Rule == logwatch.RuleErrors:
+		kind = alert.KindErrors
+	}
+	return alert.Alert{
+		ServiceID:   "log-" + check.Slug(f.Source),
+		ServiceName: f.Source,
+		Target:      "log de acesso",
+		Kind:        kind,
+		Message:     f.Message,
+		At:          f.At,
+		Detail:      f.IP,
+	}
 }
 
 // buildNotifier monta os canais de alerta a partir de variáveis de ambiente.

@@ -20,6 +20,8 @@ const (
 	KindRecovered Kind = "recovered" // serviço voltou
 	KindCert      Kind = "cert"      // certificado TLS perto de vencer
 	KindChanged   Kind = "changed"   // conteúdo da página mudou
+	KindSecurity  Kind = "security"  // log: ataque de senha, acessos negados
+	KindErrors    Kind = "errors"    // log: taxa de erros do servidor alta
 )
 
 // Alert é uma notificação gerada pelo monitor.
@@ -43,6 +45,10 @@ func (a Alert) Title() string {
 		return "🟢 " + a.ServiceName + " voltou ao normal"
 	case KindCert:
 		return "🟠 Certificado de " + a.ServiceName + " vence em breve"
+	case KindSecurity:
+		return "🛡️ Segurança em " + a.ServiceName
+	case KindErrors:
+		return "🔴 Erros do servidor em " + a.ServiceName
 	default:
 		return "🔵 Conteúdo de " + a.ServiceName + " mudou"
 	}

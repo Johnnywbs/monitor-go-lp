@@ -11,6 +11,7 @@ import (
 	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
 	"github.com/Johnnywbs/monitor-go-lp/internal/analytics"
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/logwatch"
 )
 
 // ErrNotFound indica serviço inexistente.
@@ -71,6 +72,7 @@ type Store struct {
 	histSize int
 	log      *json.Encoder // opcional: grava cada resultado em JSON Lines
 	visits   analytics.Snapshot
+	logs     map[string]logwatch.Stats // por nome da fonte
 
 	subMu sync.Mutex
 	subs  map[chan Event]struct{}
@@ -81,6 +83,7 @@ func New(histSize int) *Store {
 	return &Store{
 		entries:  make(map[string]*entry),
 		alerts:   NewRing[alert.Alert](200),
+		logs:     make(map[string]logwatch.Stats),
 		histSize: max(histSize, 1),
 		subs:     make(map[chan Event]struct{}),
 	}
@@ -189,6 +192,26 @@ func (s *Store) AddAlert(a alert.Alert) {
 	if sum != nil { // contagem de quedas já atualizada
 		s.publish(Event{Type: "result", Data: *sum})
 	}
+}
+
+// SetLogStats guarda as estatísticas de uma fonte de log e as envia ao painel.
+func (s *Store) SetLogStats(st logwatch.Stats) {
+	s.mu.Lock()
+	s.logs[st.Source] = st
+	s.mu.Unlock()
+	s.publish(Event{Type: "logs", Data: st})
+}
+
+// LogStats devolve as estatísticas de todas as fontes de log.
+func (s *Store) LogStats() []logwatch.Stats {
+	s.mu.RLock()
+	out := make([]logwatch.Stats, 0, len(s.logs))
+	for _, st := range s.logs {
+		out = append(out, st)
+	}
+	s.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Source < out[j].Source })
+	return out
 }
 
 // SetAnalytics guarda o resumo de acessos e o envia ao painel.

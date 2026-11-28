@@ -134,6 +134,41 @@
   .vfoot a { color: var(--muted); }
   .verr { color: var(--slow); font-size: 12px; margin-top: 8px; }
 
+  /* Segurança e erros (logs) */
+  #logs { margin-top: 24px; display: grid; gap: 16px; }
+  .logbox { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .logbox header { all: unset; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .logbox h2 { font-size: 16px; margin: 0; }
+  .logbox header span { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  .logbox header .st { margin-left: auto; font-family: inherit; }
+  .logbox header .st.warn { color: var(--slow); }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 760px) { .tiles { grid-template-columns: 1fr 1fr; } }
+  .tile { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .tile small { display: block; color: var(--muted); font-size: 12px; }
+  .tile b { font-size: 22px; font-family: var(--mono); }
+  .tile em { font-style: normal; color: var(--muted); font-size: 12px; display: block; }
+  .tile.warn b { color: var(--slow); } .tile.bad b { color: var(--down); }
+  .rpm { margin: 16px 0 4px; }
+  .rpm .bars2 { display: flex; align-items: flex-end; gap: 3px; height: 70px; }
+  .rpm .col { flex: 1; display: flex; flex-direction: column-reverse; min-height: 1px; }
+  .rpm .col i { display: block; }
+  .rpm .ok { background: var(--up); opacity: .55; } .rpm .c4 { background: var(--slow); } .rpm .c5 { background: var(--down); }
+  .rpm .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; font-family: var(--mono); margin-top: 4px; }
+  .legend2 { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend2 i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .logcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 14px; margin-top: 16px; }
+  @media (max-width: 900px) { .logcols { grid-template-columns: 1fr; } }
+  .tscroll { overflow-x: auto; }
+  table.mini { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.mini th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; padding: 0 8px 6px 0; }
+  table.mini td { padding: 5px 8px 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  table.mini td.mono { font-family: var(--mono); font-size: 12px; }
+  table.mini .path { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .code { font-family: var(--mono); font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--panel-2); }
+  .code.c4 { color: var(--slow); } .code.c5 { color: var(--down); }
+  ul.alerts li.security { border-left-color: #a371f7; } ul.alerts li.errors { border-left-color: var(--down); }
+  .toast.security { border-color: #a371f7; }
   #toasts { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; z-index: 10; }
   .toast { background: var(--panel-2); border: 1px solid var(--down); border-radius: 8px; padding: 12px 14px;
            max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: in .2s ease-out; }
@@ -154,6 +189,7 @@
       <div class="cols"><span>Serviço</span><span>Estado</span><span>Tempo de resposta</span><span>Quedas (24h)</span><span></span></div>
       <div id="list"><p class="empty">Carregando serviços…</p></div>
     </div>
+    <div id="logs"></div>
   </div>
   <aside>
     <section class="box" id="visits" hidden>
@@ -376,7 +412,8 @@ async function loadDetail(id) {
 }
 
 // ---------- alertas ----------
-const ALERT_TITLE = { down: "🔴 Fora do ar", recovered: "🟢 Voltou", cert: "🟠 Certificado", changed: "🔵 Conteúdo alterado" };
+const ALERT_TITLE = { down: "🔴 Fora do ar", recovered: "🟢 Voltou ao normal", cert: "🟠 Certificado", changed: "🔵 Conteúdo alterado",
+  security: "🛡️ Segurança", errors: "🔴 Erros do servidor" };
 const alertItem = (a) => `<li class="${a.kind}"><time>${new Date(a.at).toLocaleString("pt-BR")}</time>${esc(a.message)}</li>`;
 async function loadAlerts() {
   const list = (await (await fetch("/api/alerts")).json()) || [];
@@ -459,6 +496,64 @@ async function selectPeriod(p) {
 }
 async function loadVisits() { renderVisits(await (await fetch("/api/analytics")).json()); }
 
+// ---------- segurança e erros (leitura de logs) ----------
+const logStats = new Map(); // fonte -> estatísticas
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+function logBox(st) {
+  const live = st.status ? `<span class="st warn">${esc(st.status)}</span>`
+    : `<span class="st">${st.last_entry && !st.last_entry.startsWith("0001") ? "última linha há " + since(st.last_entry) : "aguardando a primeira linha"}</span>`;
+  const pct = st.requests ? 100 * st.server_errors / st.requests : 0;
+  const tile = (label, value, sub, cls) => `<div class="tile ${cls || ""}"><small>${label}</small><b>${value}</b><em>${sub}</em></div>`;
+  const tiles = tile("Requisições", st.requests, `últimos ${esc(st.window)}`)
+    + tile("Erros do servidor", pct.toFixed(0) + "%", `${st.server_errors} de ${st.requests}`, st.errors_active ? "bad" : pct > 0 ? "warn" : "")
+    + tile("Logins que falharam", st.failed_logins, `últimos ${esc(st.window)}`, st.failed_logins ? "warn" : "")
+    + tile("Acessos negados", st.denied, "sem login, sem permissão ou inexistente", st.denied ? "warn" : "");
+
+  const pm = st.per_minute || [];
+  const maxT = Math.max(1, ...pm.map(m => m.total));
+  const cols = pm.map(m => {
+    const ok = m.total - m.client_err - m.server_err, h = (v) => (100 * v / maxT).toFixed(1) + "%";
+    return `<div class="col" style="height:100%" title="${hhmm(m.start)}: ${m.total} requisições, ${m.client_err} negadas/inexistentes, ${m.server_err} erros">
+      <i class="ok" style="height:${h(ok)}"></i><i class="c4" style="height:${h(m.client_err)}"></i><i class="c5" style="height:${h(m.server_err)}"></i></div>`;
+  }).join("");
+  const chart = `<div class="rpm"><div class="bars2">${cols}</div>
+    <div class="axis"><span>30 min atrás</span><span>agora</span></div>
+    <div class="legend2"><span><i class="ok" style="background:var(--up);opacity:.55"></i>sucesso</span>
+      <span><i style="background:var(--slow)"></i>negado ou inexistente (4xx)</span><span><i style="background:var(--down)"></i>erro do servidor (5xx)</span></div></div>`;
+
+  const ips = st.top_ips || [];
+  const ipTable = ips.length ? `<table class="mini"><tr><th>IP</th><th>Logins falhos</th><th>Negados</th><th>Erros</th><th>Último endereço</th></tr>
+    ${ips.map(i => `<tr><td class="mono">${esc(i.ip)}</td><td>${i.failed_logins || "—"}</td><td>${i.denied || "—"}</td><td>${i.server_err || "—"}</td>
+      <td class="mono path" title="${esc(i.last_path)}">${esc(i.last_path)}<br><span class="muted">há ${since(i.last_seen)}</span></td></tr>`).join("")}</table>`
+    : `<p class="muted">Nenhum problema nos últimos 30 minutos.</p>`;
+
+  const rec = st.recent || [];
+  const recTable = rec.length ? `<table class="mini"><tr><th>Hora</th><th>IP</th><th>Requisição</th><th>Código</th><th>Usuário</th></tr>
+    ${rec.map(e => `<tr><td class="mono">${hhmm(e.time)}</td><td class="mono">${esc(e.ip)}</td>
+      <td class="mono path" title="${esc(e.method + " " + e.path)}">${esc(e.method)} ${esc(e.path)}</td>
+      <td><span class="code ${e.status >= 500 ? "c5" : "c4"}">${e.status}</span></td>
+      <td class="mono">${esc(e.attempted ? e.attempted + " (tentou)" : e.user || "—")}</td></tr>`).join("")}</table>`
+    : `<p class="muted">Nenhuma requisição com problema ainda.</p>`;
+
+  return `<section class="logbox">
+    <header><h2>Segurança e erros · ${esc(st.source)}</h2><span>${esc(st.path)}</span>${live}</header>
+    <div class="tiles">${tiles}</div>
+    ${chart}
+    <div class="logcols">
+      <div class="tscroll"><h3 class="vsub" style="margin-top:0">IPs com mais problemas (30 min)</h3>${ipTable}</div>
+      <div class="tscroll"><h3 class="vsub" style="margin-top:0">Últimas requisições com problema</h3>${recTable}</div>
+    </div>
+  </section>`;
+}
+function renderLogs() {
+  $("#logs").innerHTML = [...logStats.values()].sort((a, b) => a.source.localeCompare(b.source)).map(logBox).join("");
+}
+async function loadLogs() {
+  for (const st of (await (await fetch("/api/logs")).json()) || []) logStats.set(st.source, st);
+  renderLogs();
+}
+
 // ---------- eventos ao vivo ----------
 function connect() {
   const es = new EventSource("/api/events");
@@ -483,6 +578,7 @@ function connect() {
   });
   es.addEventListener("services", loadServices);
   es.addEventListener("analytics", (e) => renderVisits(JSON.parse(e.data)));
+  es.addEventListener("logs", (e) => { const st = JSON.parse(e.data); logStats.set(st.source, st); renderLogs(); });
 }
 
 // ---------- interações ----------
@@ -514,13 +610,13 @@ $("#form").addEventListener("submit", async (e) => {
 });
 
 // Atualiza os "há X min" sem esperar a próxima verificação.
-setInterval(render, 15000);
+setInterval(() => { render(); renderLogs(); }, 15000);
 
 if ("Notification" in window && Notification.permission === "default") {
   document.addEventListener("click", () => Notification.requestPermission(), { once: true });
 }
 
-loadServices().then(loadAlerts).then(loadVisits).then(connect);
+loadServices().then(loadAlerts).then(loadVisits).then(loadLogs).then(connect);
 </script>
 </body>
 </html>
