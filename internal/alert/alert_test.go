@@ -33,9 +33,12 @@ func TestDetectorAvailability(t *testing.T) {
 		{check.StatusUp, ""},
 	}
 	for i, step := range seq {
-		got := d.Observe(svc, check.Result{ServiceID: "a", Status: step.st, CheckedAt: now.Add(time.Duration(i) * time.Second)})
+		got := d.Observe(svc, check.Result{ServiceID: "a", Status: step.st, Error: "erro de teste", CheckedAt: now.Add(time.Duration(i) * time.Second)})
 		if step.want == "" && len(got) != 0 || step.want != "" && (len(got) != 1 || got[0].Kind != step.want) {
 			t.Fatalf("passo %d (%v): alertas %v, quer %q", i, step.st, kinds(got), step.want)
+		}
+		if step.want == KindDown && (!got[0].Since.Equal(now.Add(3*time.Second)) || got[0].Detail != "erro de teste") {
+			t.Fatalf("queda deveria começar na 1ª falha (passo 3) com o motivo: %+v", got[0])
 		}
 	}
 }

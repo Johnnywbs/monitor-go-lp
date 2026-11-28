@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%2300add8'/%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #0f1419; --panel: #171e26; --panel-2: #1e2731; --line: #2a3540;
+    --bg: #0f1419; --panel: #161d25; --panel-2: #1e2731; --line: #29343f;
     --text: #e6edf3; --muted: #8b98a5; --accent: #00add8;
     --up: #3fb950; --slow: #d29922; --down: #f85149; --unknown: #6e7681;
     --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -15,89 +15,116 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; align-items: center; gap: 24px; padding: 18px 28px;
-           border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
-  h1 span { color: var(--accent); }
-  .counts { display: flex; gap: 18px; font-family: var(--mono); font-size: 14px; }
-  .counts b { font-size: 18px; margin-right: 4px; }
+  header { display: flex; align-items: center; gap: 16px; padding: 16px 28px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 19px; margin: 0; } h1 span { color: var(--accent); }
   .live { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
-  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--unknown); display: inline-block; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--unknown); }
   .live.on i { background: var(--up); box-shadow: 0 0 0 3px rgba(63,185,80,.2); }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding: 24px 28px; }
-  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-content: start; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--unknown);
-          border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
-  .card.s-online { border-left-color: var(--up); }
-  .card.s-lento { border-left-color: var(--slow); }
-  .card.s-offline { border-left-color: var(--down); }
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .name { font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .target { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
-  .pill { font-size: 12px; padding: 2px 9px; border-radius: 99px; font-weight: 600; white-space: nowrap;
-          background: var(--panel-2); color: var(--unknown); }
-  .pill.online { color: var(--up); } .pill.lento { color: var(--slow); } .pill.offline { color: var(--down); }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-family: var(--mono); }
-  .stats div { background: var(--panel-2); border-radius: 6px; padding: 6px 8px; }
-  .stats small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
-  .stats b { font-size: 15px; }
-  svg.spark { width: 100%; height: 42px; display: block; }
-  .err { color: var(--down); font-size: 13px; font-family: var(--mono); min-height: 1em; }
-  .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
-  .foot .actions { display: flex; gap: 6px; }
-  .kind { font-family: var(--mono); text-transform: uppercase; font-size: 11px; border: 1px solid var(--line);
-          border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding: 24px 28px; align-items: start; }
+  @media (max-width: 1050px) { main { grid-template-columns: 1fr; } }
+
+  /* Faixa de resumo */
+  .banner { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-radius: 10px;
+            background: var(--panel); border: 1px solid var(--line); margin-bottom: 16px; }
+  .banner .big { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--unknown); }
+  .banner b { font-size: 18px; }
+  .banner span { color: var(--muted); margin-left: auto; font-size: 14px; }
+  .banner.ok .big { background: var(--up); } .banner.warn .big { background: var(--slow); } .banner.bad .big { background: var(--down); }
+  .banner.bad { border-color: rgba(248,81,73,.5); }
+
+  /* Lista de serviços */
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .cols, .row { display: grid; grid-template-columns: minmax(180px, 1.6fr) 1.1fr 1fr 1.2fr 18px; gap: 14px; align-items: center; }
+  .cols { padding: 10px 20px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted);
+          border-bottom: 1px solid var(--line); }
+  .svc { border-bottom: 1px solid var(--line); }
+  .svc:last-child { border-bottom: 0; }
+  .row { padding: 14px 20px 6px; cursor: pointer; }
+  .svc:hover { background: rgba(255,255,255,.015); }
+  .name { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--unknown); }
+  .dot.online { background: var(--up); } .dot.lento { background: var(--slow); } .dot.offline { background: var(--down); }
+  .name b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name small { display: block; color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .state { font-size: 14px; } .state small { display: block; color: var(--muted); font-size: 12px; }
+  .state.online { color: var(--up); } .state.lento { color: var(--slow); } .state.offline { color: var(--down); }
+  .resp b { font-family: var(--mono); font-size: 15px; } .resp b.slow { color: var(--slow); }
+  .resp small, .outages small { display: block; color: var(--muted); font-size: 12px; }
+  .outages small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .outages { font-size: 14px; min-width: 0; } .outages.has { color: var(--slow); } .outages.now { color: var(--down); }
+  .chev { color: var(--muted); transition: transform .15s; } .svc.open .chev { transform: rotate(90deg); }
+  .timeline { padding: 4px 20px 12px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .bars { flex: 1; display: flex; gap: 2px; height: 18px; }
+  .bars i { flex: 1; border-radius: 2px; background: var(--panel-2); }
+  .bars i.online { background: var(--up); opacity: .75; } .bars i.lento { background: var(--slow); } .bars i.offline { background: var(--down); }
+  .timeline small { color: var(--muted); font-size: 11px; white-space: nowrap; width: 120px; text-align: right; }
+  @media (max-width: 760px) {
+    .cols { display: none; }
+    .row { grid-template-columns: 1fr 1fr; }
+    .row .chev { display: none; }
+  }
+
+  /* Detalhes */
+  .details { display: none; padding: 6px 20px 20px; }
+  .svc.open .details { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .svc.open .details { grid-template-columns: 1fr; } }
+  .panel { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .panel h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+  .panel p { margin: 4px 0; font-size: 14px; }
+  .muted { color: var(--muted); }
+  svg.chart { width: 100%; height: 150px; display: block; }
+  .phase { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; margin-bottom: 8px; }
+  .phase .track { grid-column: 1 / -1; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+  .phase .track i { display: block; height: 100%; background: var(--accent); }
+  .phase span:nth-child(2) { font-family: var(--mono); color: var(--muted); }
+  ul.outlist { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  ul.outlist li { padding: 4px 0 4px 10px; border-left: 3px solid var(--down); margin-bottom: 6px; }
+  ul.outlist li.closed { border-left-color: var(--slow); }
+  ul.outlist small { display: block; color: var(--muted); }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
   button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
-           padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+           padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); color: #001018; border-color: var(--accent); font-weight: 600; }
   button.danger:hover { border-color: var(--down); color: var(--down); }
-  aside { display: flex; flex-direction: column; gap: 20px; }
-  section.box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
-  section.box h2 { font-size: 14px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  .empty { color: var(--muted); padding: 24px 20px; margin: 0; }
+
+  /* Lateral */
+  aside { display: flex; flex-direction: column; gap: 16px; }
+  section.box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  section.box h2 { font-size: 12px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+  details.add summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; }
+  details.add[open] summary { margin-bottom: 12px; }
   form { display: grid; gap: 8px; }
   label { font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
-  input, select { width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
-                  padding: 7px 9px; font: inherit; font-size: 14px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  input, select { width: 100%; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                  border-radius: 6px; padding: 7px 9px; font: inherit; font-size: 14px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #formMsg { font-size: 13px; min-height: 1em; }
-  ul.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow: auto; }
-  ul.alerts li { font-size: 13px; border-left: 3px solid var(--down); padding: 4px 0 4px 10px; }
-  ul.alerts li.recovered { border-left-color: var(--up); }
+  ul.alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 360px; overflow: auto; }
+  ul.alerts li { font-size: 13px; border-left: 3px solid var(--down); padding: 3px 0 3px 10px; }
+  ul.alerts li.recovered { border-left-color: var(--up); } ul.alerts li.cert { border-left-color: var(--slow); }
+  ul.alerts li.changed { border-left-color: var(--accent); }
+  ul.alerts li.none { border: 0; padding: 0; color: var(--muted); }
   ul.alerts time { color: var(--muted); font-family: var(--mono); font-size: 11px; display: block; }
-  .empty { color: var(--muted); font-size: 14px; }
-  .phases { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--panel-2); }
-  .phases i { display: block; height: 100%; }
-  .ph-dns { background: #a371f7; } .ph-conn { background: #2f81f7; } .ph-srv { background: #d29922; } .ph-dl { background: #3a4654; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
-  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
-  .chip { font-family: var(--mono); font-size: 11px; background: var(--panel-2); border-radius: 4px; padding: 1px 6px; color: var(--muted); }
-  .chip.warn { color: var(--slow); } .chip.bad { color: var(--down); }
-  details { font-size: 12px; color: var(--muted); }
-  details summary { cursor: pointer; user-select: none; }
-  details table { width: 100%; border-collapse: collapse; margin-top: 6px; font-family: var(--mono); }
-  details td { padding: 2px 0; vertical-align: top; } details td:first-child { color: var(--muted); padding-right: 10px; white-space: nowrap; }
-  details td:last-child { color: var(--text); word-break: break-all; }
-  ul.alerts li.cert { border-left-color: var(--slow); } ul.alerts li.changed { border-left-color: var(--accent); }
-  .toast.cert { border-color: var(--slow); } .toast.changed { border-color: var(--accent); }
+
+  /* Acessos */
   #visits[hidden] { display: none; }
-  .vnums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; font-family: var(--mono); }
+  .vnums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .vtab { text-align: left; background: var(--panel-2); border: 1px solid transparent; border-radius: 6px; padding: 6px 8px; font-family: var(--mono); }
   .vtab.on { border-color: var(--accent); }
-  .vhint { color: var(--muted); font-size: 12px; margin-top: 12px; }
   .vtab small { display: block; color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; }
   .vtab b { font-size: 18px; display: block; }
+  .vhint { color: var(--muted); font-size: 12px; margin-top: 12px; }
   .vbars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin: 12px 0 2px; }
   .vbars div { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; opacity: .85; }
   .vdays { display: flex; gap: 4px; font-family: var(--mono); font-size: 10px; color: var(--muted); }
   .vdays span { flex: 1; text-align: center; }
-  ol.pages { margin: 12px 0 0; padding-left: 18px; font-size: 13px; }
+  .vsub { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; }
+  ol.pages { margin: 0; padding-left: 18px; font-size: 13px; }
   ol.pages li { margin: 3px 0; } ol.pages li > div { display: flex; justify-content: space-between; gap: 10px; }
   ol.pages em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   ol.pages span { font-family: var(--mono); color: var(--muted); }
-  .vsub { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; }
   .hbar { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 12px; margin: 4px 0; }
   .hbar .track { grid-column: 1 / -1; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
   .hbar .track i { display: block; height: 100%; background: var(--accent); }
@@ -106,26 +133,28 @@
   .vfoot { margin-top: 10px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
   .vfoot a { color: var(--muted); }
   .verr { color: var(--slow); font-size: 12px; margin-top: 8px; }
+
   #toasts { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; z-index: 10; }
   .toast { background: var(--panel-2); border: 1px solid var(--down); border-radius: 8px; padding: 12px 14px;
            max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: in .2s ease-out; }
-  .toast.recovered { border-color: var(--up); }
+  .toast.recovered { border-color: var(--up); } .toast.cert { border-color: var(--slow); } .toast.changed { border-color: var(--accent); }
   @keyframes in { from { transform: translateY(10px); opacity: 0; } }
 </style>
 </head>
 <body>
 <header>
   <h1><span>●</span> Sentinela</h1>
-  <div class="counts">
-    <span style="color:var(--up)"><b id="cUp">0</b>online</span>
-    <span style="color:var(--slow)"><b id="cSlow">0</b>lentos</span>
-    <span style="color:var(--down)"><b id="cDown">0</b>offline</span>
-  </div>
   <div class="live" id="live"><i></i><span>conectando…</span></div>
 </header>
 
 <main>
-  <div class="grid" id="grid"><p class="empty">Carregando serviços…</p></div>
+  <div>
+    <div class="banner" id="banner"><div class="big"></div><b>Carregando…</b></div>
+    <div class="list">
+      <div class="cols"><span>Serviço</span><span>Estado</span><span>Tempo de resposta</span><span>Quedas (24h)</span><span></span></div>
+      <div id="list"><p class="empty">Carregando serviços…</p></div>
+    </div>
+  </div>
   <aside>
     <section class="box" id="visits" hidden>
       <h2>Acessos ao site</h2>
@@ -133,43 +162,66 @@
     </section>
     <section class="box">
       <h2>Alertas</h2>
-      <ul class="alerts" id="alerts"><li class="empty" style="border:0">Nenhum alerta ainda.</li></ul>
+      <ul class="alerts" id="alerts"><li class="none">Nenhum alerta ainda.</li></ul>
     </section>
     <section class="box">
-      <h2>Cadastrar serviço</h2>
-      <form id="form">
-        <label>Nome <input name="name" placeholder="Site do projeto" required></label>
-        <div class="row">
-          <label>Tipo
-            <select name="kind"><option value="http">HTTP</option><option value="tcp">TCP</option></select>
-          </label>
-          <label>Intervalo <input name="interval" value="30s"></label>
-        </div>
-        <label>Alvo <input name="target" placeholder="https://exemplo.com ou host:443" required></label>
-        <div class="row">
-          <label>Status esperado <input name="expected_status" type="number" placeholder="2xx/3xx"></label>
-          <label>Limite lento <input name="slow_threshold" value="2s"></label>
-        </div>
-        <label>Texto que deve aparecer (opcional) <input name="contains"></label>
-        <button class="primary" type="submit">Adicionar</button>
-        <div id="formMsg"></div>
-      </form>
+      <details class="add">
+        <summary>+ Adicionar serviço</summary>
+        <form id="form">
+          <label>Nome <input name="name" placeholder="Site do projeto" required></label>
+          <label>Endereço <input name="target" placeholder="https://exemplo.com ou host:443" required></label>
+          <div class="two">
+            <label>Tipo <select name="kind"><option value="http">HTTP</option><option value="tcp">TCP</option></select></label>
+            <label>Verificar a cada <input name="interval" value="30s"></label>
+          </div>
+          <div class="two">
+            <label>Lento acima de <input name="slow_threshold" value="2s"></label>
+            <label>Código esperado <input name="expected_status" type="number" placeholder="2xx/3xx"></label>
+          </div>
+          <label>Texto que deve aparecer (opcional) <input name="contains"></label>
+          <button class="primary" type="submit">Adicionar</button>
+          <div id="formMsg"></div>
+        </form>
+      </details>
     </section>
   </aside>
 </main>
 <div id="toasts"></div>
 
 <script>
-const HISTORY = 60;
-const state = new Map();   // id -> summary (com history)
+const HISTORY = 60;         // verificações exibidas na barra e no gráfico
+const state = new Map();    // id -> resumo do serviço (com history)
+const open = new Set();     // ids com detalhes abertos
+const detail = new Map();   // id -> resumo completo (com quedas), carregado ao abrir
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// ---------- formatação em português claro ----------
+function dur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return `${sec} s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 ? `${h}h${String(m % 60).padStart(2, "0")}` : `${h}h`;
+  const d = Math.floor(h / 24);
+  return `${d} dia${d > 1 ? "s" : ""}`;
+}
+const since = (iso) => iso ? dur((Date.now() - new Date(iso)) / 1000) : "—";
+function msText(v) {
+  if (v == null || isNaN(v)) return "—";
+  if (v < 1) return "<1 ms";
+  return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(".", ",") + " s" : Math.round(v) + " ms";
+}
+const parseDur = (s) => { const m = /^([\d.]+)(ms|s|m|h)$/.exec(s || ""); return m ? +m[1] * { ms: 1, s: 1e3, m: 6e4, h: 3.6e6 }[m[2]] : null; };
+const timeBR = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const STATE = { online: "No ar", lento: "Lento", offline: "Fora do ar", desconhecido: "Aguardando" };
 
 function token() { return sessionStorage.getItem("sentinela-token") || ""; }
 async function api(method, path, body) {
   const headers = { "Content-Type": "application/json" };
   if (token()) headers.Authorization = "Bearer " + token();
-  let res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   if (res.status === 401) {
     const t = prompt("Este painel exige um token para alterações:");
     if (t) { sessionStorage.setItem("sentinela-token", t); return api(method, path, body); }
@@ -177,131 +229,174 @@ async function api(method, path, body) {
   return res;
 }
 
-function ago(iso) {
-  if (!iso) return "—";
-  const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
-  if (s < 60) return `há ${s}s`;
-  if (s < 3600) return `há ${Math.floor(s / 60)}min`;
-  return `há ${Math.floor(s / 3600)}h`;
-}
-const ms = (v) => v == null ? "—" : v < 10 ? v.toFixed(1) : Math.round(v).toString();
-
-function sparkline(hist) {
-  const w = 300, h = 42, pad = 3;
-  if (!hist || hist.length === 0) return `<svg class="spark" viewBox="0 0 ${w} ${h}"></svg>`;
-  const vals = hist.map(r => r.latency_ms);
-  const maxV = Math.max(...vals, 1);
-  const step = hist.length > 1 ? (w - pad * 2) / (hist.length - 1) : 0;
-  const pts = hist.map((r, i) => [pad + i * step, h - pad - (r.latency_ms / maxV) * (h - pad * 2)]);
-  const line = pts.map(p => p.map(n => n.toFixed(1)).join(",")).join(" ");
-  const fails = hist.map((r, i) => (r.status === "offline")
-      ? `<rect x="${(pts[i][0] - 2).toFixed(1)}" y="0" width="4" height="${h}" fill="var(--down)" opacity=".55"/>` : "").join("");
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-    ${fails}<polyline points="${line}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
-  </svg>`;
+// ---------- faixa de resumo ----------
+function renderBanner(list) {
+  const down = list.filter(s => s.status === "offline"), slow = list.filter(s => s.status === "lento");
+  const up = list.filter(s => s.status === "online" || s.status === "lento").length;
+  const b = $("#banner");
+  let cls = "ok", text = "Tudo funcionando";
+  if (down.length) { cls = "bad"; text = down.length === 1 ? `${down[0].service.name} está fora do ar` : `${down.length} serviços fora do ar`; }
+  else if (slow.length) { cls = "warn"; text = slow.length === 1 ? `${slow[0].service.name} está lento` : `${slow.length} serviços lentos`; }
+  else if (!list.length) { cls = ""; text = "Nenhum serviço cadastrado"; }
+  b.className = "banner " + cls;
+  b.innerHTML = `<div class="big"></div><b>${esc(text)}</b><span>${up} de ${list.length} no ar</span>`;
+  document.title = (down.length ? `(${down.length} fora) ` : "") + "Sentinela · painel";
 }
 
-// Fases da última verificação; o que sobra do total é o download do corpo.
-const PH = [["dns", "DNS", "dns_ms"], ["conn", "conexão", "connect_ms"], ["srv", "servidor", "server_ms"]];
-function phases(t, total) {
-  if (!t || !total) return "";
-  const pct = (v) => Math.max(0, 100 * v / total).toFixed(2);
-  const bar = PH.map(([c, n, k]) => t[k] > 0 ? `<i class="ph-${c}" style="width:${pct(t[k])}%" title="${n}"></i>` : "").join("");
-  const leg = PH.filter(([, , k]) => t[k] > 0).map(([c, n, k]) => `<span><i class="ph-${c}"></i>${n} ${ms(t[k])}</span>`).join("");
-  return `<div class="phases">${bar}</div><div class="legend">${leg}</div>`;
-}
-function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B"; }
-function chips(s) {
-  const l = s.last || {}, out = [];
-  if (l.http) {
-    out.push(`<span class="chip">${esc(l.http.proto)}</span>`, `<span class="chip">${kb(l.http.bytes)}${l.http.compressed ? " gzip" : ""}</span>`);
-    if (l.http.redirects) out.push(`<span class="chip warn">${l.http.redirects} redirect</span>`);
-  }
-  if (l.tls) {
-    const d = l.tls.days_left, cls = d < 0 ? "bad" : d <= (s.service.cert_warn_days || 14) ? "warn" : "";
-    out.push(`<span class="chip">${esc(l.tls.version)}</span>`, `<span class="chip ${cls}">cert ${d} dias</span>`);
-  }
-  if (l.remote_ip) out.push(`<span class="chip">${esc(l.remote_ip)}</span>`);
-  return out.length ? `<div class="chips">${out.join("")}</div>` : "";
-}
-function details(s) {
-  const l = s.last || {}, a = s.avg_timing, rows = [];
-  const row = (k, v) => v != null && v !== "" && rows.push(`<tr><td>${k}</td><td>${esc(v)}</td></tr>`);
-  if (s.checks && s.uptime_pct > 0) {
-    row("média", ms(s.avg_latency_ms) + " ms");
-    row("p50 / p95 / p99", `${ms(s.p50_ms)} / ${ms(s.p95_ms)} / ${ms(s.p99_ms)} ms`);
-  }
-  if (a) row("média por fase", `DNS ${ms(a.dns_ms)} · conexão ${ms(a.connect_ms)} · servidor ${ms(a.server_ms)} ms`);
-  if (l.status_code) row("código HTTP", l.status_code);
-  if (l.http) {
-    row("servidor", l.http.server); row("content-type", l.http.content_type);
-    if (l.http.final_url && l.http.final_url !== s.service.target) row("URL final", l.http.final_url);
-    row("hash do conteúdo", l.http.content_hash + (s.service.watch_content ? " (vigiado)" : ""));
-  }
-  if (l.tls) { row("certificado", l.tls.subject); row("emissor", l.tls.issuer); row("válido até", new Date(l.tls.not_after).toLocaleDateString("pt-BR")); }
-  row("falhas", `${s.failures} de ${s.checks}`);
-  const open = openDetails.has(s.service.id) ? " open" : "";
-  return rows.length ? `<details data-id="${esc(s.service.id)}"${open}><summary>detalhes</summary><table>${rows.join("")}</table></details>` : "";
-}
-const openDetails = new Set();
-document.addEventListener("toggle", (e) => {
-  const id = e.target.dataset && e.target.dataset.id;
-  if (id) e.target.open ? openDetails.add(id) : openDetails.delete(id);
-}, true);
+// ---------- linha de cada serviço ----------
+function row(s) {
+  const id = s.service.id, st = s.status, last = s.last || {};
+  const slowMs = parseDur(s.service.slow_threshold);
 
-function card(s) {
-  const st = s.status, last = s.last || {}, hasOK = s.checks > 0 && s.uptime_pct > 0;
-  return `<div class="card s-${st}" id="svc-${esc(s.service.id)}">
-    <div class="top"><span class="name" title="${esc(s.service.name)}">${esc(s.service.name)}</span>
-      <span class="pill ${st}">${esc(st)}</span></div>
-    <div class="target"><span class="kind">${esc(s.service.kind)}</span>${esc(s.service.target)}</div>
-    <div class="stats">
-      <div><small>agora (ms)</small><b>${ms(last.latency_ms)}</b></div>
-      <div><small>p95 (ms)</small><b>${hasOK ? ms(s.p95_ms) : "—"}</b></div>
-      <div><small>uptime</small><b>${s.checks ? s.uptime_pct.toFixed(1) + "%" : "—"}</b></div>
+  const stateTxt = `<div class="state ${st}">${STATE[st] || st}${s.state_since ? `<small>há ${since(s.state_since)}</small>` : ""}</div>`;
+
+  const isSlow = slowMs && last.latency_ms > slowMs;
+  const resp = `<div class="resp"><b class="${isSlow ? "slow" : ""}">${st === "offline" ? "—" : msText(last.latency_ms)}</b>
+    <small>${s.avg_latency_ms ? "média " + msText(s.avg_latency_ms) : "&nbsp;"}</small></div>`;
+
+  let out;
+  if (st === "offline") out = `<div class="outages now">Fora do ar agora<small title="${esc(last.error || "")}">${esc(last.error || "")}</small></div>`;
+  else if (s.outages_24h) out = `<div class="outages has">${s.outages_24h} queda${s.outages_24h > 1 ? "s" : ""}<small>${dur(s.downtime_24h_s)} fora do ar</small></div>`;
+  else out = `<div class="outages">Nenhuma<small>&nbsp;</small></div>`;
+
+  const hist = (s.history || []).slice(-HISTORY);
+  const bars = "<i></i>".repeat(HISTORY - hist.length) + hist.map(r =>
+    `<i class="${r.status}" title="${esc(timeBR(r.checked_at))} · ${r.status === "offline" ? esc(r.error || "falha") : msText(r.latency_ms)}"></i>`).join("");
+  const span = hist.length > 1 ? `últimos ${dur((new Date(hist[hist.length - 1].checked_at) - new Date(hist[0].checked_at)) / 1000)}` : "";
+
+  return `<div class="svc${open.has(id) ? " open" : ""}">
+    <div class="row" data-toggle="${esc(id)}">
+      <div class="name"><div class="dot ${st}"></div><div style="min-width:0"><b>${esc(s.service.name)}</b><small>${esc(s.service.target)}</small></div></div>
+      ${stateTxt}${resp}${out}<span class="chev">›</span>
     </div>
-    ${sparkline(s.history)}
-    ${st === "online" || st === "lento" ? phases(last.timing, last.latency_ms) : ""}
-    ${chips(s)}
-    ${details(s)}
-    <div class="err">${esc(last.error || "")}</div>
-    <div class="foot">
-      <span data-ago="${esc(last.checked_at || "")}">${ago(last.checked_at)} · ${s.checks} verif. · a cada ${esc(s.service.interval)}</span>
-      <span class="actions"><button data-check="${esc(s.service.id)}">verificar</button>
-            <button class="danger" data-del="${esc(s.service.id)}">remover</button></span>
-    </div>
+    <div class="timeline" data-toggle="${esc(id)}"><div class="bars">${bars}</div><small>${span}</small></div>
+    <div class="details">${open.has(id) ? detailsHTML(s) : ""}</div>
   </div>`;
 }
 
+// ---------- detalhes (ao clicar) ----------
+function chart(hist, slowMs) {
+  const W = 520, H = 150, L = 50, R = 8, T = 12, B = 22;
+  const ok = hist.filter(r => r.status !== "offline");
+  if (hist.length < 2 || !ok.length) return `<p class="muted">Poucos dados ainda.</p>`;
+  const peak = Math.max(...ok.map(r => r.latency_ms));
+  const showLimit = slowMs && slowMs < peak * 3; // só mostra o limite se ele estiver perto dos dados
+  const maxV = Math.max(peak, showLimit ? slowMs * 1.15 : 0, 1);
+  const x = (i) => L + i * (W - L - R) / (hist.length - 1);
+  const y = (v) => T + (H - T - B) * (1 - v / maxV);
+  let path = "", pen = false;
+  hist.forEach((r, i) => {
+    if (r.status === "offline") { pen = false; return; }
+    path += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(r.latency_ms).toFixed(1)} `; pen = true;
+  });
+  const fails = hist.map((r, i) => r.status === "offline"
+    ? `<rect x="${(x(i) - 3).toFixed(1)}" y="${T}" width="6" height="${H - T - B}" fill="var(--down)" opacity=".35"/>` : "").join("");
+  const limit = showLimit
+    ? `<line x1="${L}" x2="${W - R}" y1="${y(slowMs)}" y2="${y(slowMs)}" stroke="var(--slow)" stroke-dasharray="4 4"/>
+       <text x="${W - R}" y="${y(slowMs) - 4}" text-anchor="end" fill="var(--slow)" font-size="10">lento acima de ${msText(slowMs)}</text>` : "";
+  const hm = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <g fill="var(--muted)" font-size="10" font-family="ui-monospace, monospace">
+      <text x="${L - 6}" y="${T + 4}" text-anchor="end">${msText(maxV)}</text>
+      <text x="${L - 6}" y="${H - B}" text-anchor="end">0</text>
+      <text x="${L}" y="${H - 6}">${hm(hist[0].checked_at)}</text>
+      <text x="${W - R}" y="${H - 6}" text-anchor="end">${hm(hist[hist.length - 1].checked_at)}</text>
+    </g>
+    <line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/>
+    ${fails}${limit}
+    <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="1.8" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <p class="muted" style="font-size:12px">Faixas vermelhas: verificações que falharam.</p>`;
+}
+
+function detailsHTML(s) {
+  const full = detail.get(s.service.id) || {};
+  const last = s.last || {}, t = s.avg_timing, slowMs = parseDur(s.service.slow_threshold);
+  const hist = (s.history || []).slice(-HISTORY);
+
+  // Onde está a demora: média das fases, em linguagem simples.
+  let phases = `<p class="muted">Sem dados de tempo ainda.</p>`;
+  if (t) {
+    const items = [["Encontrar o endereço (DNS)", t.dns_ms], ["Conectar ao servidor", t.connect_ms]];
+    if (s.service.kind === "http") items.push(["Servidor preparar a resposta", t.server_ms]);
+    const total = items.reduce((a, [, v]) => a + v, 0) || 1;
+    phases = items.map(([n, v]) => `<div class="phase"><span>${n}</span><span>${msText(v)}</span>
+      <div class="track"><i style="width:${(100 * v / total).toFixed(1)}%"></i></div></div>`).join("")
+      + `<p class="muted" style="font-size:12px">Média das verificações bem-sucedidas.</p>`;
+  }
+
+  const outs = full.outages;
+  let outagesHTML = `<p class="muted">Carregando…</p>`;
+  if (full.service) outagesHTML = outs && outs.length ? `<ul class="outlist">${outs.slice(0, 5).map(o => `
+      <li class="${o.end ? "closed" : ""}">${timeBR(o.start)} · ${o.end ? dur(o.duration_s) + " fora do ar" : "em andamento há " + dur(o.duration_s)}
+      <small>${esc(o.cause || "")}</small></li>`).join("")}</ul>` : `<p class="muted">Nenhuma queda registrada.</p>`;
+
+  let lastTxt = last.checked_at ? `Há ${since(last.checked_at)}: ` : "";
+  lastTxt += last.error ? `<span style="color:var(--down)">${esc(last.error)}</span>`
+    : last.status_code ? `respondeu com código ${last.status_code}` : last.checked_at ? "porta aberta" : "ainda não verificado";
+  let cert = "";
+  if (last.tls) {
+    const d = last.tls.days_left, warn = d <= (s.service.cert_warn_days || 14);
+    cert = `<p${warn ? ' style="color:var(--slow)"' : ""}>Certificado HTTPS válido até ${new Date(last.tls.not_after).toLocaleDateString("pt-BR")} (${d} dias)</p>`;
+  }
+
+  return `
+    <div class="panel"><h3>Tempo de resposta</h3>${chart(hist, slowMs)}</div>
+    <div class="panel"><h3>Onde está a demora</h3>${phases}</div>
+    <div class="panel"><h3>Quedas recentes</h3>${outagesHTML}</div>
+    <div class="panel"><h3>Última verificação</h3>
+      <p>${lastTxt}</p>
+      <p class="muted">${s.checks ? `${s.checks - s.failures} de ${s.checks} verificações com sucesso · a cada ${esc(s.service.interval)}` : ""}</p>
+      ${cert}
+      <div class="actions">
+        <button data-check="${esc(s.service.id)}">Verificar agora</button>
+        <button class="danger" data-del="${esc(s.service.id)}">Remover</button>
+      </div>
+    </div>`;
+}
+
+// Problemas primeiro, depois por nome.
+const ORDER = { offline: 0, lento: 1, desconhecido: 2, online: 3 };
 function render() {
-  const list = [...state.values()].sort((a, b) => a.service.name.localeCompare(b.service.name));
-  $("#grid").innerHTML = list.length ? list.map(card).join("") : `<p class="empty">Nenhum serviço cadastrado.</p>`;
-  let up = 0, slow = 0, down = 0;
-  for (const s of list) { if (s.status === "online") up++; else if (s.status === "lento") slow++; else if (s.status === "offline") down++; }
-  $("#cUp").textContent = up; $("#cSlow").textContent = slow; $("#cDown").textContent = down;
-  document.title = (down ? `(${down} offline) ` : "") + "Sentinela · painel";
+  const list = [...state.values()].sort((a, b) =>
+    (ORDER[a.status] ?? 9) - (ORDER[b.status] ?? 9) || a.service.name.localeCompare(b.service.name));
+  renderBanner(list);
+  $("#list").innerHTML = list.length ? list.map(row).join("") : `<p class="empty">Nenhum serviço cadastrado. Use “Adicionar serviço”.</p>`;
 }
 
 async function loadServices() {
-  const res = await fetch("/api/services?history=1");
-  const list = (await res.json()) || [];
+  const list = (await (await fetch("/api/services?history=1")).json()) || [];
   state.clear();
   for (const s of list) { s.history = (s.history || []).slice(-HISTORY); state.set(s.service.id, s); }
   render();
 }
-
-function alertItem(a) {
-  return `<li class="${a.kind}"><time>${new Date(a.at).toLocaleString("pt-BR")}</time>${esc(a.message)}</li>`;
+async function loadDetail(id) {
+  const res = await fetch(`/api/services/${encodeURIComponent(id)}`);
+  if (res.ok) { detail.set(id, await res.json()); render(); }
 }
+
+// ---------- alertas ----------
+const ALERT_TITLE = { down: "🔴 Fora do ar", recovered: "🟢 Voltou", cert: "🟠 Certificado", changed: "🔵 Conteúdo alterado" };
+const alertItem = (a) => `<li class="${a.kind}"><time>${new Date(a.at).toLocaleString("pt-BR")}</time>${esc(a.message)}</li>`;
 async function loadAlerts() {
   const list = (await (await fetch("/api/alerts")).json()) || [];
   if (list.length) $("#alerts").innerHTML = list.map(alertItem).join("");
 }
+function toast(a) {
+  const el = document.createElement("div");
+  el.className = "toast " + a.kind;
+  const title = ALERT_TITLE[a.kind] || a.kind;
+  el.innerHTML = `<b>${title}</b><br>${esc(a.message)}`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), 8000);
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(title.replace(/^\S+ /, "") + ": " + a.service_name, { body: a.message });
+  }
+}
 
-// Acessos: o total de hoje chega sozinho (SSE); os detalhes de cada
-// período só são buscados quando o usuário clica nele.
+// ---------- acessos (GoatCounter): total de hoje automático, períodos ao clicar ----------
 let visits = null, period = null;
-const detailsCache = {}; // período -> detalhes já carregados nesta página
+const detailsCache = {};
 const PERIODS = [["today", "hoje"], ["7d", "7 dias"], ["30d", "30 dias"]];
 
 function renderVisits(v) {
@@ -309,39 +404,19 @@ function renderVisits(v) {
   const box = $("#visits");
   if (!visits || !visits.enabled) { box.hidden = true; return; }
   box.hidden = false;
-  const value = (p) => p === "today" ? (visits.today ?? "—") : (detailsCache[p] ? detailsCache[p].total : "ver");
+  const value = (p) => p === "today" ? (visits.today ?? "—") : (detailsCache[p] && detailsCache[p].total != null ? detailsCache[p].total : "ver");
   const tabs = PERIODS.map(([p, label]) =>
     `<button class="vtab${p === period ? " on" : ""}" data-period="${p}"><small>${label}</small><b>${value(p)}</b></button>`).join("");
   let body = `<div class="vhint">Clique em um período para ver páginas, sistemas e navegadores.</div>`;
   const d = period && detailsCache[period];
   if (period && d === "loading") body = `<div class="vhint">carregando…</div>`;
   else if (d && d.error) body = `<div class="verr">${esc(d.error)}</div>`;
-  else if (d) body = detailsHTML(d);
+  else if (d) body = visitsDetailsHTML(d);
   $("#visitsBody").innerHTML = `<div class="vnums">${tabs}</div>${body}
     ${visits.error ? `<div class="verr">${esc(visits.error)}</div>` : ""}
-    <div class="vfoot"><span>${visits.updated_at && !visits.updated_at.startsWith("0001") ? "hoje atualizado " + ago(visits.updated_at) : "aguardando…"}</span>
+    <div class="vfoot"><span>${visits.updated_at && !visits.updated_at.startsWith("0001") ? "hoje atualizado há " + since(visits.updated_at) : "aguardando…"}</span>
       ${visits.dashboard ? `<a href="${esc(visits.dashboard)}" target="_blank" rel="noopener">GoatCounter ↗</a>` : ""}</div>`;
 }
-
-function detailsHTML(d) {
-  const daily = d.daily || [], top = d.top_pages || [];
-  const maxD = Math.max(1, ...daily.map(x => x.count));
-  const wd = (iso) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(iso + "T12:00:00").getDay()];
-  const dm = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
-  let chart = "";
-  if (daily.length) {
-    const labels = daily.length <= 7 ? daily.map(x => `<span>${wd(x.day)}</span>`).join("")
-      : `<span style="text-align:left">${dm(daily[0].day)}</span><span style="text-align:right">${dm(daily[daily.length - 1].day)}</span>`;
-    chart = `<div class="vbars">${daily.map(x => `<div style="height:${(100 * x.count / maxD).toFixed(1)}%" title="${esc(x.day)}: ${x.count}"></div>`).join("")}</div>
-      <div class="vdays">${labels}</div>`;
-  }
-  const pages = top.length ? `<div class="vsub">Páginas</div><ol class="pages">${top.map(p => `<li><div><em title="${esc(p.path)}">${esc(p.title || p.path)}</em><span>${p.count}</span></div></li>`).join("")}</ol>` : "";
-  const cols = [statBlock("Sistemas", d.systems), statBlock("Navegadores", d.browsers)].filter(Boolean);
-  const empty = !d.total ? `<div class="vhint">Nenhum acesso neste período.</div>` : "";
-  return empty + chart + pages + (cols.length ? `<div class="vcols">${cols.map(c => `<div>${c}</div>`).join("")}</div>` : "");
-}
-
-// Lista com barra proporcional e porcentagem do total da categoria.
 function statBlock(title, list) {
   if (!list || !list.length) return "";
   const total = list.reduce((a, x) => a + x.count, 0) || 1;
@@ -351,7 +426,23 @@ function statBlock(title, list) {
       <div class="track"><i style="width:${pct.toFixed(1)}%"></i></div></div>`;
   }).join("");
 }
-
+function visitsDetailsHTML(d) {
+  const daily = d.daily || [], top = d.top_pages || [];
+  const maxD = Math.max(1, ...daily.map(x => x.count));
+  const wd = (iso) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(iso + "T12:00:00").getDay()];
+  const dm = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+  let ch = "";
+  if (daily.length) {
+    const labels = daily.length <= 7 ? daily.map(x => `<span>${wd(x.day)}</span>`).join("")
+      : `<span style="text-align:left">${dm(daily[0].day)}</span><span style="text-align:right">${dm(daily[daily.length - 1].day)}</span>`;
+    ch = `<div class="vbars">${daily.map(x => `<div style="height:${(100 * x.count / maxD).toFixed(1)}%" title="${esc(x.day)}: ${x.count}"></div>`).join("")}</div>
+      <div class="vdays">${labels}</div>`;
+  }
+  const pages = top.length ? `<div class="vsub">Páginas</div><ol class="pages">${top.map(p => `<li><div><em title="${esc(p.path)}">${esc(p.title || p.path)}</em><span>${p.count}</span></div></li>`).join("")}</ol>` : "";
+  const cols = [statBlock("Sistemas", d.systems), statBlock("Navegadores", d.browsers)].filter(Boolean);
+  const empty = !d.total ? `<div class="vhint">Nenhum acesso neste período.</div>` : "";
+  return empty + ch + pages + (cols.length ? `<div class="vcols">${cols.map(c => `<div>${c}</div>`).join("")}</div>` : "");
+}
 async function selectPeriod(p) {
   period = p;
   if (!detailsCache[p] || detailsCache[p].error) {
@@ -362,56 +453,54 @@ async function selectPeriod(p) {
       const data = await res.json();
       detailsCache[p] = res.ok ? data : { error: data.error || "erro ao carregar" };
     } catch (e) { detailsCache[p] = { error: "erro ao carregar" }; }
-    setTimeout(() => { delete detailsCache[p]; }, 120000); // igual ao cache do servidor
+    setTimeout(() => { delete detailsCache[p]; }, 120000);
   }
   renderVisits();
 }
-document.addEventListener("click", (e) => {
-  const b = e.target.closest(".vtab");
-  if (b) selectPeriod(b.dataset.period);
-});
-
 async function loadVisits() { renderVisits(await (await fetch("/api/analytics")).json()); }
 
-function toast(a) {
-  const el = document.createElement("div");
-  el.className = "toast " + a.kind;
-  const title = { down: "🔴 Fora do ar", recovered: "🟢 Recuperado", cert: "🟠 Certificado", changed: "🔵 Conteúdo alterado" }[a.kind] || a.kind;
-  el.innerHTML = `<b>${title}</b><br>${esc(a.message)}`;
-  $("#toasts").appendChild(el);
-  setTimeout(() => el.remove(), 8000);
-  if ("Notification" in window && Notification.permission === "granted") {
-    new Notification(title.replace(/^\S+ /, "") + ": " + a.service_name, { body: a.message });
-  }
-}
-
+// ---------- eventos ao vivo ----------
 function connect() {
   const es = new EventSource("/api/events");
   const live = $("#live");
   es.onopen = () => { live.classList.add("on"); live.querySelector("span").textContent = "ao vivo"; };
   es.onerror = () => { live.classList.remove("on"); live.querySelector("span").textContent = "reconectando…"; };
   es.addEventListener("result", (e) => {
-    const sum = JSON.parse(e.data);
-    const prev = state.get(sum.service.id);
-    sum.history = ((prev && prev.history) || []).concat(sum.last ? [sum.last] : []).slice(-HISTORY);
+    const sum = JSON.parse(e.data), prev = state.get(sum.service.id);
+    const hist = (prev && prev.history) || [];
+    const lastPrev = hist[hist.length - 1];
+    const isNew = sum.last && (!lastPrev || lastPrev.checked_at !== sum.last.checked_at);
+    sum.history = (isNew ? hist.concat([sum.last]) : hist).slice(-HISTORY);
     state.set(sum.service.id, sum);
     render();
   });
   es.addEventListener("alert", (e) => {
-    const a = JSON.parse(e.data);
-    const ul = $("#alerts");
-    if (ul.querySelector(".empty")) ul.innerHTML = "";
+    const a = JSON.parse(e.data), ul = $("#alerts");
+    if (ul.querySelector(".none")) ul.innerHTML = "";
     ul.insertAdjacentHTML("afterbegin", alertItem(a));
     toast(a);
+    if (open.has(a.service_id)) loadDetail(a.service_id); // atualiza a lista de quedas
   });
   es.addEventListener("services", loadServices);
   es.addEventListener("analytics", (e) => renderVisits(JSON.parse(e.data)));
 }
 
-$("#grid").addEventListener("click", async (e) => {
-  const c = e.target.dataset.check, d = e.target.dataset.del;
-  if (c) await api("POST", `/api/services/${encodeURIComponent(c)}/check`);
-  if (d && confirm(`Remover "${state.get(d)?.service.name}"?`)) await api("DELETE", `/api/services/${encodeURIComponent(d)}`);
+// ---------- interações ----------
+document.addEventListener("click", async (e) => {
+  const v = e.target.closest(".vtab");
+  if (v) return selectPeriod(v.dataset.period);
+  const c = e.target.closest("[data-check]"), d = e.target.closest("[data-del]");
+  if (c) return api("POST", `/api/services/${encodeURIComponent(c.dataset.check)}/check`);
+  if (d) {
+    if (confirm(`Remover "${state.get(d.dataset.del)?.service.name}"?`)) await api("DELETE", `/api/services/${encodeURIComponent(d.dataset.del)}`);
+    return;
+  }
+  const t = e.target.closest("[data-toggle]");
+  if (t) {
+    const id = t.dataset.toggle;
+    if (open.has(id)) open.delete(id); else { open.add(id); loadDetail(id); }
+    render();
+  }
 });
 
 $("#form").addEventListener("submit", async (e) => {
@@ -424,9 +513,8 @@ $("#form").addEventListener("submit", async (e) => {
   else { msg.style.color = "var(--down)"; msg.textContent = (await res.json()).error || "Erro ao adicionar."; }
 });
 
-setInterval(() => document.querySelectorAll("[data-ago]").forEach(el => {
-  const t = el.textContent.split(" · "); t[0] = ago(el.dataset.ago); el.textContent = t.join(" · ");
-}), 1000);
+// Atualiza os "há X min" sem esperar a próxima verificação.
+setInterval(render, 15000);
 
 if ("Notification" in window && Notification.permission === "default") {
   document.addEventListener("click", () => Notification.requestPermission(), { once: true });

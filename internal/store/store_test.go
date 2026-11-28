@@ -4,7 +4,9 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 )
 
@@ -60,14 +62,28 @@ func TestEmptyJSONIsArray(t *testing.T) {
 	}
 }
 
-func TestPercentile(t *testing.T) {
-	v := []float64{10, 20, 30, 40, 50, 60, 70, 80, 90, 100}
-	for p, want := range map[float64]float64{50: 50, 95: 100, 10: 10, 99: 100} {
-		if got := Percentile(v, p); got != want {
-			t.Errorf("p%v = %v, quer %v", p, got, want)
-		}
+func TestOutagesAndStateSince(t *testing.T) {
+	s := New(10)
+	s.Add(check.Service{ID: "x", Name: "X"})
+	t0 := time.Now().Add(-10 * time.Minute)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+
+	s.Record(check.Result{ServiceID: "x", Status: check.StatusUp, CheckedAt: at(0)})
+	s.Record(check.Result{ServiceID: "x", Status: check.StatusDegraded, CheckedAt: at(1)}) // lento continua "no ar"
+	if sum, _ := s.Get("x"); !sum.StateSince.Equal(at(0)) {
+		t.Fatalf("no ar desde %v, quer %v", sum.StateSince, at(0))
 	}
-	if Percentile(nil, 50) != 0 {
-		t.Error("vazio deve ser 0")
+	s.Record(check.Result{ServiceID: "x", Status: check.StatusDown, CheckedAt: at(2)})
+	s.AddAlert(alert.Alert{ServiceID: "x", Kind: alert.KindDown, At: at(3), Since: at(2), Detail: "status 503"})
+	sum, _ := s.Get("x")
+	if !sum.StateSince.Equal(at(2)) || sum.Outages24h != 1 || len(sum.Outages) != 1 || sum.Outages[0].End != nil {
+		t.Fatalf("queda em andamento: %+v", sum)
+	}
+	s.Record(check.Result{ServiceID: "x", Status: check.StatusUp, CheckedAt: at(6)})
+	s.AddAlert(alert.Alert{ServiceID: "x", Kind: alert.KindRecovered, At: at(6)})
+	sum, _ = s.Get("x")
+	o := sum.Outages[0]
+	if o.End == nil || o.DurationS != 240 || o.Cause != "status 503" || sum.Downtime24hS != 240 || !sum.StateSince.Equal(at(6)) {
+		t.Fatalf("queda encerrada: %+v / %+v", o, sum)
 	}
 }

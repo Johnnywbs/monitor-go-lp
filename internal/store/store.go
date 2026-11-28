@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
 	"github.com/Johnnywbs/monitor-go-lp/internal/analytics"
@@ -29,24 +29,37 @@ type Event struct {
 type Summary struct {
 	Service      check.Service  `json:"service"`
 	Status       check.Status   `json:"status"`
+	StateSince   *time.Time     `json:"state_since,omitempty"` // desde quando está no ar (ou fora)
 	Last         *check.Result  `json:"last,omitempty"`
 	Checks       int            `json:"checks"`
 	Failures     int            `json:"failures"`
-	UptimePct    float64        `json:"uptime_pct"`     // sobre o histórico em memória
+	UptimePct    float64        `json:"uptime_pct"`     // % de verificações OK no histórico
 	AvgLatencyMS float64        `json:"avg_latency_ms"` // média das verificações OK
-	P50MS        float64        `json:"p50_ms"`         // mediana
-	P95MS        float64        `json:"p95_ms"`         // 95% das verificações abaixo disso
-	P99MS        float64        `json:"p99_ms"`
-	AvgTiming    *check.Timing  `json:"avg_timing,omitempty"` // média de cada fase
+	AvgTiming    *check.Timing  `json:"avg_timing,omitempty"`
+	Outages24h   int            `json:"outages_24h"`       // quedas nas últimas 24h
+	Downtime24hS float64        `json:"downtime_24h_s"`    // segundos fora do ar nas últimas 24h
+	Outages      []Outage       `json:"outages,omitempty"` // mais recentes primeiro
 	History      []check.Result `json:"history,omitempty"`
 }
 
+// Outage é uma queda: começa na primeira falha da sequência que gerou o
+// alerta e termina na primeira verificação bem-sucedida depois dela.
+type Outage struct {
+	Start     time.Time  `json:"start"`
+	End       *time.Time `json:"end,omitempty"` // nil = ainda fora do ar
+	Cause     string     `json:"cause"`
+	DurationS float64    `json:"duration_s"`
+}
+
 type entry struct {
-	svc      check.Service
-	history  *Ring[check.Result]
-	last     *check.Result
-	checks   int
-	failures int
+	svc        check.Service
+	history    *Ring[check.Result]
+	outages    *Ring[Outage]
+	last       *check.Result
+	checks     int
+	failures   int
+	stateOK    bool
+	stateSince time.Time
 }
 
 // Store é seguro para uso concorrente: leituras (painel) usam RLock e
@@ -87,7 +100,7 @@ func (s *Store) Add(svc check.Service) error {
 		s.mu.Unlock()
 		return ErrExists
 	}
-	s.entries[svc.ID] = &entry{svc: svc, history: NewRing[check.Result](s.histSize)}
+	s.entries[svc.ID] = &entry{svc: svc, history: NewRing[check.Result](s.histSize), outages: NewRing[Outage](50)}
 	s.mu.Unlock()
 	s.publish(Event{Type: "services"})
 	return nil
@@ -127,6 +140,9 @@ func (s *Store) Record(r check.Result) (check.Service, bool) {
 		return check.Service{}, false
 	}
 	e.history.Push(r)
+	if ok := r.Status.OK(); e.last == nil || ok != e.stateOK { // mudou de estado
+		e.stateOK, e.stateSince = ok, r.CheckedAt
+	}
 	e.last = &r
 	e.checks++
 	if !r.Status.OK() {
@@ -143,12 +159,36 @@ func (s *Store) Record(r check.Result) (check.Service, bool) {
 	return svc, true
 }
 
-// AddAlert guarda um alerta e o envia aos assinantes.
+// AddAlert guarda um alerta e o envia aos assinantes. Alertas de queda
+// abrem um registro de queda; os de recuperação o fecham.
 func (s *Store) AddAlert(a alert.Alert) {
 	s.mu.Lock()
 	s.alerts.Push(a)
+	if e, ok := s.entries[a.ServiceID]; ok {
+		switch a.Kind {
+		case alert.KindDown:
+			start := a.Since
+			if start.IsZero() {
+				start = a.At
+			}
+			e.outages.Push(Outage{Start: start, Cause: a.Detail})
+		case alert.KindRecovered:
+			if o, ok := e.outages.Newest(); ok && o.End == nil {
+				end := a.At
+				o.End = &end
+			}
+		}
+	}
+	var sum *Summary
+	if e, ok := s.entries[a.ServiceID]; ok {
+		x := summarize(e, false)
+		sum = &x
+	}
 	s.mu.Unlock()
 	s.publish(Event{Type: "alert", Data: a})
+	if sum != nil { // contagem de quedas já atualizada
+		s.publish(Event{Type: "result", Data: *sum})
+	}
 }
 
 // SetAnalytics guarda o resumo de acessos e o envia ao painel.
@@ -206,16 +246,20 @@ func summarize(e *entry, withHistory bool) Summary {
 	sum := Summary{Service: e.svc, Checks: e.checks, Failures: e.failures, Status: check.StatusUnknown}
 	if e.last != nil {
 		last := *e.last
-		sum.Last, sum.Status = &last, last.Status
+		since := e.stateSince
+		sum.Last, sum.Status, sum.StateSince = &last, last.Status, &since
 	}
-	var lats []float64
+
+	var okCount int
+	var latSum float64
 	var tsum check.Timing
 	var timed int
 	for _, r := range hist {
 		if !r.Status.OK() {
 			continue
 		}
-		lats = append(lats, r.LatencyMS)
+		okCount++
+		latSum += r.LatencyMS
 		if t := r.Timing; t != nil {
 			timed++
 			tsum.DNSMS += t.DNSMS
@@ -224,22 +268,34 @@ func summarize(e *entry, withHistory bool) Summary {
 		}
 	}
 	if len(hist) > 0 {
-		sum.UptimePct = 100 * float64(len(lats)) / float64(len(hist))
+		sum.UptimePct = 100 * float64(okCount) / float64(len(hist))
 	}
-	if len(lats) > 0 {
-		var total float64
-		for _, v := range lats {
-			total += v
-		}
-		sum.AvgLatencyMS = total / float64(len(lats))
-		sort.Float64s(lats)
-		sum.P50MS = Percentile(lats, 50)
-		sum.P95MS = Percentile(lats, 95)
-		sum.P99MS = Percentile(lats, 99)
+	if okCount > 0 {
+		sum.AvgLatencyMS = latSum / float64(okCount)
 	}
 	if timed > 0 {
 		n := float64(timed)
 		sum.AvgTiming = &check.Timing{DNSMS: tsum.DNSMS / n, ConnectMS: tsum.ConnectMS / n, ServerMS: tsum.ServerMS / n}
+	}
+
+	// Quedas: contagem e tempo fora nas últimas 24h (recortando no limite da janela).
+	now := time.Now()
+	windowStart := now.Add(-24 * time.Hour)
+	outages := e.outages.Items()
+	for i := len(outages) - 1; i >= 0; i-- { // mais recentes primeiro
+		o := outages[i]
+		end := now
+		if o.End != nil {
+			end = *o.End
+		}
+		o.DurationS = end.Sub(o.Start).Seconds()
+		if end.After(windowStart) {
+			sum.Outages24h++
+			sum.Downtime24hS += end.Sub(maxTime(o.Start, windowStart)).Seconds()
+		}
+		if withHistory {
+			sum.Outages = append(sum.Outages, o)
+		}
 	}
 	if withHistory {
 		sum.History = hist
@@ -247,14 +303,11 @@ func summarize(e *entry, withHistory bool) Summary {
 	return sum
 }
 
-// Percentile calcula o percentil p (0-100) de valores já ordenados,
-// pelo método do "rank mais próximo".
-func Percentile(sorted []float64, p float64) float64 {
-	if len(sorted) == 0 {
-		return 0
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
 	}
-	rank := int(math.Ceil(p / 100 * float64(len(sorted))))
-	return sorted[min(max(rank, 1), len(sorted))-1]
+	return b
 }
 
 // Subscribe devolve um canal de eventos e uma função para cancelar a

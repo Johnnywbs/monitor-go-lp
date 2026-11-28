@@ -30,6 +30,8 @@ type Alert struct {
 	Kind        Kind      `json:"kind"`
 	Message     string    `json:"message"`
 	At          time.Time `json:"at"`
+	Since       time.Time `json:"since,omitempty"`  // queda: quando começou a primeira falha
+	Detail      string    `json:"detail,omitempty"` // queda: motivo (erro da verificação)
 }
 
 // Title gera um título curto para e-mail ou chat.
@@ -120,9 +122,11 @@ func (d *Detector) Observe(svc check.Service, r check.Result) []Alert {
 		if !st.alerted && st.consecutive >= d.Threshold {
 			st.alerted = true
 			emit(KindDown, "%s falhou %d vez(es) seguida(s): %s", svc.Name, st.consecutive, r.Error)
+			out[len(out)-1].Since, out[len(out)-1].Detail = st.since, r.Error
 		}
 	} else {
 		if st.alerted {
+			base.Since = st.since
 			emit(KindRecovered, "%s voltou a responder após %s fora do ar (%.0f ms)",
 				svc.Name, r.CheckedAt.Sub(st.since).Round(time.Second), r.LatencyMS)
 		}

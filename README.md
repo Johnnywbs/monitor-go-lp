@@ -6,7 +6,7 @@ Site do projeto: https://johnnywbs.github.io/monitor-go-lp/
 
 O Sentinela verifica periodicamente sites, APIs (HTTP) e portas (TCP), mede o tempo de resposta dividido em DNS,
 conexão (TCP + TLS) e resposta do servidor, acompanha certificado TLS, versão HTTP, tamanho, IP e mudanças de conteúdo,
-guarda o histórico (com percentis p50/p95/p99), mostra tudo em um painel web ao vivo e emite alertas (painel, log,
+guarda o histórico e as quedas (início, duração e motivo), mostra tudo em um painel web ao vivo no estilo de página de status e emite alertas (painel, log,
 webhook e e-mail) quando um serviço cai ou volta, quando o certificado está perto de vencer ou quando o conteúdo muda.
 Usa apenas a biblioteca padrão do Go.
 

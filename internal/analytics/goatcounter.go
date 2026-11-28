@@ -166,7 +166,11 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 		}
 		status, retryAfter, body, err := c.do(ctx, path, q)
 		if err != nil {
-			return err
+			var ue *url.Error // tira a URL longa da mensagem, fica só o motivo
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			return fmt.Errorf("não foi possível acessar o GoatCounter: %w", err)
 		}
 		switch {
 		case status == http.StatusTooManyRequests && attempt == 0:

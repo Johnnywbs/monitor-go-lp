@@ -136,9 +136,9 @@
   <ol class="steps">
     <li><b>Cadastro dos serviços</b>Arquivo <code>config.json</code> e formulário no painel (<code>POST /api/services</code>), com validação e valores padrão.</li>
     <li><b>Verificação periódica</b>Uma goroutine por serviço com <code>time.Ticker</code>; botão “verificar agora” via channel de disparo.</li>
-    <li><b>Medição e registro</b>Tempo total dividido em DNS, conexão (TCP + TLS) e resposta do servidor; percentis p50/p95/p99; versão HTTP, tamanho, IP e certificado TLS. Histórico em buffer circular genérico e registro opcional em JSON Lines.</li>
+    <li><b>Medição e registro</b>Tempo de resposta (atual e médio) dividido em DNS, conexão e resposta do servidor; desde quando o serviço está no ar; quedas com início, duração e motivo; validade do certificado HTTPS. Histórico em buffer circular genérico e registro opcional em JSON Lines.</li>
     <li><b>Identificação de falhas</b>Timeout, erro de DNS/conexão, código HTTP inesperado, texto esperado ausente, certificado vencido e lentidão acima do limite.</li>
-    <li><b>Painel web</b>HTML servido pelo próprio binário; atualização em tempo real por Server-Sent Events, com gráfico de latência, uptime e acessos ao site (via GoatCounter).</li>
+    <li><b>Painel web</b>Lista no estilo de página de status, servida pelo próprio binário e atualizada em tempo real por Server-Sent Events; problemas aparecem primeiro. Mostra também os acessos ao site (via GoatCounter).</li>
     <li><b>Sistema de alertas</b>Queda (após N falhas seguidas), recuperação, certificado perto de vencer e conteúdo da página alterado; no painel, no log, por webhook e por e-mail.</li>
   </ol>
 </div></section>
@@ -560,16 +560,19 @@ wg.Wait()</code></pre>
 <section id="painel"><div class="wrap">
   <div class="num">07</div>
   <h2>Painel</h2>
-  <p class="intro">Cada cartão mostra estado, latência atual, p95, uptime e um gráfico das últimas verificações, com
-     as falhas marcadas em vermelho. Abaixo, a divisão do tempo em DNS, conexão e servidor, e em “detalhes” os percentis,
-     o certificado e o hash do conteúdo. Os alertas aparecem na lateral e como notificação na tela.</p>
+  <p class="intro">O painel responde às perguntas de quem acompanha um site: está no ar? desde quando? está rápido?
+     quantas vezes caiu e por quanto tempo? Cada serviço ocupa uma linha, com uma barra das últimas verificações
+     (verde = no ar, amarelo = lento, vermelho = falha). Ao clicar, abrem-se o gráfico do tempo de resposta com o
+     limite de lentidão, onde está a demora (DNS, conexão ou servidor), as quedas recentes e o certificado.</p>
   <figure>
-    <img src="img/painel_down.webp" alt="Painel do Sentinela com cinco serviços, dois offline, e um alerta de queda da API de demonstração" loading="lazy">
-    <figcaption>A API de demonstração teve o conteúdo alterado e depois foi derrubada de propósito: os dois alertas aparecem na lateral.</figcaption>
+    <img src="img/painel_down.webp" alt="Painel do Sentinela em lista: dois serviços fora do ar no topo e a faixa de resumo em vermelho" loading="lazy">
+    <figcaption>A API de demonstração foi deixada lenta (amarelo) e depois derrubada (vermelho): ela sobe para o topo, a faixa de resumo
+      fica vermelha e o alerta aparece. Os números de acessos nesta captura são de teste.</figcaption>
   </figure>
   <figure>
-    <img src="img/painel_ok.webp" alt="Painel do Sentinela após a recuperação da API de demonstração" loading="lazy">
-    <figcaption>Segundos depois, a API volta e o Sentinela emite o alerta de recuperação com o tempo fora do ar.</figcaption>
+    <img src="img/painel_ok.webp" alt="Detalhes da API de demonstração: gráfico de tempo de resposta, onde está a demora, quedas recentes e última verificação" loading="lazy">
+    <figcaption>Depois que a API volta, os detalhes mostram o pico de lentidão acima do limite, as falhas em vermelho,
+      que a demora estava no servidor e a queda registrada com duração e motivo.</figcaption>
   </figure>
 </div></section>
 

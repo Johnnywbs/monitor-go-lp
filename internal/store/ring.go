@@ -41,3 +41,12 @@ func (r *Ring[T]) Items() []T {
 	out = append(out, r.buf[r.next:]...)
 	return append(out, r.buf[:r.next]...)
 }
+
+// Newest devolve um ponteiro para o item mais recente (para atualizá-lo).
+func (r *Ring[T]) Newest() (*T, bool) {
+	if r.Len() == 0 {
+		return nil, false
+	}
+	i := (r.next - 1 + len(r.buf)) % len(r.buf)
+	return &r.buf[i], true
+}
