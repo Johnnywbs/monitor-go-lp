@@ -1,7 +1,26 @@
 {
   "services": [
-    { "name": "API de demonstração", "kind": "http", "target": "http://localhost:9090/health", "interval": "3s", "timeout": "2s", "slow_threshold": "1s", "contains": "ok" },
-    { "name": "Demo (TCP 9090)", "kind": "tcp", "target": "localhost:9090", "interval": "5s" },
-    { "name": "Porta fechada", "kind": "tcp", "target": "localhost:9999", "interval": "5s" }
+    {
+      "name": "API de demonstração",
+      "kind": "http",
+      "target": "http://localhost:9090/health",
+      "interval": "3s",
+      "timeout": "2s",
+      "slow_threshold": "1s",
+      "contains": "ok",
+      "watch_content": true
+    },
+    {
+      "name": "Demo (TCP 9090)",
+      "kind": "tcp",
+      "target": "localhost:9090",
+      "interval": "5s"
+    },
+    {
+      "name": "Porta fechada",
+      "kind": "tcp",
+      "target": "localhost:9999",
+      "interval": "5s"
+    }
   ]
 }

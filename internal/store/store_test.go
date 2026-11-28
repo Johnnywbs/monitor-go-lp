@@ -59,3 +59,15 @@ func TestEmptyJSONIsArray(t *testing.T) {
 		t.Fatal("Alerts() deve devolver slice vazio, não nil")
 	}
 }
+
+func TestPercentile(t *testing.T) {
+	v := []float64{10, 20, 30, 40, 50, 60, 70, 80, 90, 100}
+	for p, want := range map[float64]float64{50: 50, 95: 100, 10: 10, 99: 100} {
+		if got := Percentile(v, p); got != want {
+			t.Errorf("p%v = %v, quer %v", p, got, want)
+		}
+	}
+	if Percentile(nil, 50) != 0 {
+		t.Error("vazio deve ser 0")
+	}
+}

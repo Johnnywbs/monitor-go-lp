@@ -4,8 +4,10 @@ Monitor de disponibilidade de serviços web escrito em Go. Projeto da disciplina
 
 Site do projeto: https://johnnywbs.github.io/monitor-go-lp/
 
-O Sentinela verifica periodicamente sites, APIs (HTTP) e portas (TCP), mede o tempo de resposta, guarda o histórico,
-mostra tudo em um painel web ao vivo e emite alertas (painel, log, webhook e e-mail) quando algum serviço cai ou volta.
+O Sentinela verifica periodicamente sites, APIs (HTTP) e portas (TCP), mede o tempo de resposta dividido em DNS,
+conexão (TCP + TLS) e resposta do servidor, acompanha certificado TLS, versão HTTP, tamanho, IP e mudanças de conteúdo,
+guarda o histórico (com percentis p50/p95/p99), mostra tudo em um painel web ao vivo e emite alertas (painel, log,
+webhook e e-mail) quando um serviço cai ou volta, quando o certificado está perto de vencer ou quando o conteúdo muda.
 Usa apenas a biblioteca padrão do Go.
 
 ## Executar
@@ -29,6 +31,7 @@ curl -X POST "localhost:9090/admin/mode?m=ok"        # recupera
 ```
 
 Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das vezes).
+`curl -X POST localhost:9090/admin/bump` muda o conteúdo da resposta (dispara o alerta de conteúdo alterado).
 
 ### Flags
 
@@ -55,8 +58,12 @@ Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das v
 
 ```json
 { "name": "Site do projeto", "kind": "http", "target": "https://johnnywbs.github.io/monitor-go-lp/",
-  "interval": "30s", "timeout": "5s", "slow_threshold": "2s", "expected_status": 200, "contains": "Sentinela" }
+  "interval": "30s", "timeout": "5s", "slow_threshold": "2s", "expected_status": 200, "contains": "Sentinela",
+  "watch_content": true, "cert_warn_days": 14 }
 ```
+
+- `watch_content`: alerta quando o conteúdo da página muda (compara o SHA-256 do corpo).
+- `cert_warn_days`: alerta quando faltarem N dias para o certificado TLS vencer (padrão 14).
 
 `kind` pode ser `http` ou `tcp` (`target` no formato `host:porta`). Se omitido, é inferido pelo alvo.
 

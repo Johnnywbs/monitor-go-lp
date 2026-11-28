@@ -1,5 +1,6 @@
-// Package alert detecta mudanças de estado (queda e recuperação) e
-// envia notificações por diferentes canais.
+// Package alert detecta mudanças de estado (queda, recuperação,
+// certificado vencendo, conteúdo alterado) e envia notificações por
+// diferentes canais.
 package alert
 
 import (
@@ -15,8 +16,10 @@ import (
 type Kind string
 
 const (
-	KindDown      Kind = "down"
-	KindRecovered Kind = "recovered"
+	KindDown      Kind = "down"      // serviço caiu
+	KindRecovered Kind = "recovered" // serviço voltou
+	KindCert      Kind = "cert"      // certificado TLS perto de vencer
+	KindChanged   Kind = "changed"   // conteúdo da página mudou
 )
 
 // Alert é uma notificação gerada pelo monitor.
@@ -31,10 +34,16 @@ type Alert struct {
 
 // Title gera um título curto para e-mail ou chat.
 func (a Alert) Title() string {
-	if a.Kind == KindDown {
+	switch a.Kind {
+	case KindDown:
 		return "🔴 " + a.ServiceName + " está fora do ar"
+	case KindRecovered:
+		return "🟢 " + a.ServiceName + " voltou ao normal"
+	case KindCert:
+		return "🟠 Certificado de " + a.ServiceName + " vence em breve"
+	default:
+		return "🔵 Conteúdo de " + a.ServiceName + " mudou"
 	}
-	return "🟢 " + a.ServiceName + " voltou ao normal"
 }
 
 // Notifier é qualquer canal capaz de entregar um alerta.
@@ -75,6 +84,8 @@ type svcState struct {
 	consecutive int  // falhas seguidas
 	alerted     bool // já foi emitido alerta de queda
 	since       time.Time
+	certWarned  bool   // já avisou do certificado
+	lastHash    string // hash do último conteúdo visto
 }
 
 // NewDetector cria um detector com o limite informado (mínimo 1).
@@ -85,16 +96,22 @@ func NewDetector(threshold int) *Detector {
 // Forget descarta o estado de um serviço removido.
 func (d *Detector) Forget(id string) { delete(d.state, id) }
 
-// Observe registra um resultado e devolve um alerta, se houver.
-func (d *Detector) Observe(svc check.Service, r check.Result) (Alert, bool) {
+// Observe registra um resultado e devolve os alertas gerados (zero ou mais).
+func (d *Detector) Observe(svc check.Service, r check.Result) []Alert {
 	st, ok := d.state[svc.ID]
 	if !ok {
 		st = &svcState{}
 		d.state[svc.ID] = st
 	}
-
 	base := Alert{ServiceID: svc.ID, ServiceName: svc.Name, Target: svc.Target, At: r.CheckedAt}
+	var out []Alert
+	emit := func(k Kind, format string, args ...any) { // closure que acumula em out
+		a := base
+		a.Kind, a.Message = k, fmt.Sprintf(format, args...)
+		out = append(out, a)
+	}
 
+	// 1) Disponibilidade
 	if !r.Status.OK() {
 		st.consecutive++
 		if st.consecutive == 1 {
@@ -102,20 +119,33 @@ func (d *Detector) Observe(svc check.Service, r check.Result) (Alert, bool) {
 		}
 		if !st.alerted && st.consecutive >= d.Threshold {
 			st.alerted = true
-			base.Kind = KindDown
-			base.Message = fmt.Sprintf("%s falhou %d vez(es) seguida(s): %s", svc.Name, st.consecutive, r.Error)
-			return base, true
+			emit(KindDown, "%s falhou %d vez(es) seguida(s): %s", svc.Name, st.consecutive, r.Error)
 		}
-		return Alert{}, false
+	} else {
+		if st.alerted {
+			emit(KindRecovered, "%s voltou a responder após %s fora do ar (%.0f ms)",
+				svc.Name, r.CheckedAt.Sub(st.since).Round(time.Second), r.LatencyMS)
+		}
+		st.consecutive, st.alerted = 0, false
 	}
 
-	wasAlerted, since := st.alerted, st.since
-	st.consecutive, st.alerted = 0, false
-	if wasAlerted {
-		base.Kind = KindRecovered
-		base.Message = fmt.Sprintf("%s voltou a responder após %s fora do ar (%.0f ms)",
-			svc.Name, r.CheckedAt.Sub(since).Round(time.Second), r.LatencyMS)
-		return base, true
+	// 2) Certificado TLS: avisa uma vez ao entrar na janela de aviso
+	if r.TLS != nil {
+		warn := r.TLS.DaysLeft <= svc.CertWarnDays
+		if warn && !st.certWarned {
+			emit(KindCert, "certificado de %s vence em %d dia(s) (%s), emitido por %s",
+				svc.Name, r.TLS.DaysLeft, r.TLS.NotAfter.Format("02/01/2006"), r.TLS.Issuer)
+		}
+		st.certWarned = warn
 	}
-	return Alert{}, false
+
+	// 3) Conteúdo: compara o hash com a última resposta válida
+	if svc.WatchContent && r.Status.OK() && r.HTTP != nil && r.HTTP.ContentHash != "" {
+		if st.lastHash != "" && st.lastHash != r.HTTP.ContentHash {
+			emit(KindChanged, "conteúdo de %s mudou (%s → %s, %d bytes)",
+				svc.Name, st.lastHash[:8], r.HTTP.ContentHash[:8], r.HTTP.Bytes)
+		}
+		st.lastHash = r.HTTP.ContentHash
+	}
+	return out
 }

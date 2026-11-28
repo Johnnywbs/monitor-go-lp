@@ -136,10 +136,10 @@
   <ol class="steps">
     <li><b>Cadastro dos serviços</b>Arquivo <code>config.json</code> e formulário no painel (<code>POST /api/services</code>), com validação e valores padrão.</li>
     <li><b>Verificação periódica</b>Uma goroutine por serviço com <code>time.Ticker</code>; botão “verificar agora” via channel de disparo.</li>
-    <li><b>Medição e registro</b>Latência de cada verificação, histórico em buffer circular genérico e registro opcional em arquivo JSON Lines.</li>
-    <li><b>Identificação de falhas</b>Timeout, erro de DNS/conexão, código HTTP inesperado, texto esperado ausente e lentidão acima do limite.</li>
+    <li><b>Medição e registro</b>Tempo total dividido em DNS, conexão (TCP + TLS) e resposta do servidor; percentis p50/p95/p99; versão HTTP, tamanho, IP e certificado TLS. Histórico em buffer circular genérico e registro opcional em JSON Lines.</li>
+    <li><b>Identificação de falhas</b>Timeout, erro de DNS/conexão, código HTTP inesperado, texto esperado ausente, certificado vencido e lentidão acima do limite.</li>
     <li><b>Painel web</b>HTML servido pelo próprio binário; atualização em tempo real por Server-Sent Events, com gráfico de latência e uptime.</li>
-    <li><b>Sistema de alertas</b>Alerta após N falhas seguidas e aviso de recuperação; notificação no painel, no log, por webhook e por e-mail (SMTP).</li>
+    <li><b>Sistema de alertas</b>Queda (após N falhas seguidas), recuperação, certificado perto de vencer e conteúdo da página alterado; no painel, no log, por webhook e por e-mail.</li>
   </ol>
 </div></section>
 
@@ -461,7 +461,25 @@ func (r *Ring[T]) Push(v T) {
 	}
 }</code></pre>
 
-  <h3>6. Sequencial × concorrente com <code>sync.WaitGroup</code></h3>
+  <h3>6. Medindo as fases de uma requisição com closures</h3>
+  <p class="why">O pacote <code>net/http/httptrace</code> chama funções nossas em cada etapa da requisição. Cada campo é uma closure
+    que captura o medidor <code>p</code>; como o DNS e as tentativas de conexão rodam em goroutines próprias, o acesso é protegido por mutex.</p>
+  <div class="file">internal/check/trace.go</div>
+<pre><code class="go">// trecho: ConnectStart/ConnectDone (TCP) e GotConn (IP) omitidos
+func (p *phaseTimer) trace() *httptrace.ClientTrace {
+	return &amp;httptrace.ClientTrace{
+		DNSStart: func(httptrace.DNSStartInfo) { p.mark(&amp;p.dnsStart) },
+		DNSDone:  func(httptrace.DNSDoneInfo) { p.add(&amp;p.dns, p.get(&amp;p.dnsStart)) },
+		TLSHandshakeStart: func() { p.mark(&amp;p.tlsStart) },
+		TLSHandshakeDone: func(tls.ConnectionState, error) {
+			p.add(&amp;p.connect, p.get(&amp;p.tlsStart)) // conexão = TCP + TLS
+		},
+		WroteRequest:         func(httptrace.WroteRequestInfo) { p.mark(&amp;p.wrote) },
+		GotFirstResponseByte: func() { p.add(&amp;p.server, p.get(&amp;p.wrote)) },
+	}
+}</code></pre>
+
+  <h3>7. Sequencial × concorrente com <code>sync.WaitGroup</code></h3>
   <p class="why">Usado pela flag <code>-once</code>, que permite comparar os dois modelos na prática.</p>
 <pre><code class="go">var wg sync.WaitGroup
 for i, s := range svcs {
@@ -542,11 +560,12 @@ wg.Wait()</code></pre>
 <section id="painel"><div class="wrap">
   <div class="num">07</div>
   <h2>Painel</h2>
-  <p class="intro">Cada cartão mostra estado, latência atual e média, uptime e um gráfico das últimas verificações, com
-     as falhas marcadas em vermelho. Os alertas aparecem na lateral e como notificação na tela.</p>
+  <p class="intro">Cada cartão mostra estado, latência atual, p95, uptime e um gráfico das últimas verificações, com
+     as falhas marcadas em vermelho. Abaixo, a divisão do tempo em DNS, conexão e servidor, e em “detalhes” os percentis,
+     o certificado e o hash do conteúdo. Os alertas aparecem na lateral e como notificação na tela.</p>
   <figure>
     <img src="img/painel_down.webp" alt="Painel do Sentinela com cinco serviços, dois offline, e um alerta de queda da API de demonstração" loading="lazy">
-    <figcaption>API de demonstração derrubada de propósito: após 2 falhas seguidas, o alerta aparece no painel.</figcaption>
+    <figcaption>A API de demonstração teve o conteúdo alterado e depois foi derrubada de propósito: os dois alertas aparecem na lateral.</figcaption>
   </figure>
   <figure>
     <img src="img/painel_ok.webp" alt="Painel do Sentinela após a recuperação da API de demonstração" loading="lazy">
@@ -581,7 +600,8 @@ go run ./cmd/sentinela -config config.demo.json
 # terminal 3: provocar falhas
 curl -X POST "localhost:9090/admin/mode?m=down"   # 503
 curl -X POST "localhost:9090/admin/mode?m=slow"   # 3 s de atraso
-curl -X POST "localhost:9090/admin/mode?m=ok"     # recupera</code></pre>
+curl -X POST "localhost:9090/admin/mode?m=ok"     # recupera
+curl -X POST "localhost:9090/admin/bump"          # muda o conteúdo</code></pre>
 
   <h3>Alertas por e-mail e webhook</h3>
 <pre><code class="sh">export SENTINELA_WEBHOOK="https://discord.com/api/webhooks/…"   # Discord, Slack, Google Chat…

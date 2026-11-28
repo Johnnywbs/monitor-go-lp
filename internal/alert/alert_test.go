@@ -7,13 +7,18 @@ import (
 	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 )
 
-func TestDetector(t *testing.T) {
+func kinds(as []Alert) []Kind {
+	var out []Kind
+	for _, a := range as {
+		out = append(out, a.Kind)
+	}
+	return out
+}
+
+func TestDetectorAvailability(t *testing.T) {
 	d := NewDetector(2)
 	svc := check.Service{ID: "a", Name: "A"}
 	now := time.Now()
-	res := func(s check.Status, i int) check.Result {
-		return check.Result{ServiceID: "a", Status: s, CheckedAt: now.Add(time.Duration(i) * time.Second)}
-	}
 	seq := []struct {
 		st   check.Status
 		want Kind // "" = nenhum alerta
@@ -28,9 +33,32 @@ func TestDetector(t *testing.T) {
 		{check.StatusUp, ""},
 	}
 	for i, step := range seq {
-		a, ok := d.Observe(svc, res(step.st, i))
-		if (step.want == "") == ok || (ok && a.Kind != step.want) {
-			t.Fatalf("passo %d (%v): alerta=%v kind=%q, quer %q", i, step.st, ok, a.Kind, step.want)
+		got := d.Observe(svc, check.Result{ServiceID: "a", Status: step.st, CheckedAt: now.Add(time.Duration(i) * time.Second)})
+		if step.want == "" && len(got) != 0 || step.want != "" && (len(got) != 1 || got[0].Kind != step.want) {
+			t.Fatalf("passo %d (%v): alertas %v, quer %q", i, step.st, kinds(got), step.want)
 		}
+	}
+}
+
+func TestDetectorCertAndContent(t *testing.T) {
+	d := NewDetector(1)
+	svc := check.Service{ID: "s", Name: "S", WatchContent: true, CertWarnDays: 14}
+	res := func(days int, hash string) check.Result {
+		return check.Result{ServiceID: "s", Status: check.StatusUp, CheckedAt: time.Now(),
+			TLS:  &check.TLSInfo{DaysLeft: days, NotAfter: time.Now().AddDate(0, 0, days)},
+			HTTP: &check.HTTPInfo{ContentHash: hash}}
+	}
+	if got := d.Observe(svc, res(60, "aaaaaaaaaaaaaaaa")); len(got) != 0 {
+		t.Fatalf("primeira verificação não deveria alertar: %v", kinds(got))
+	}
+	if got := d.Observe(svc, res(60, "aaaaaaaaaaaaaaaa")); len(got) != 0 {
+		t.Fatalf("mesmo conteúdo: %v", kinds(got))
+	}
+	got := d.Observe(svc, res(10, "bbbbbbbbbbbbbbbb"))
+	if len(got) != 2 || got[0].Kind != KindCert || got[1].Kind != KindChanged {
+		t.Fatalf("esperava cert + changed, veio %v", kinds(got))
+	}
+	if got := d.Observe(svc, res(9, "bbbbbbbbbbbbbbbb")); len(got) != 0 {
+		t.Fatalf("aviso de certificado não deve repetir: %v", kinds(got))
 	}
 }

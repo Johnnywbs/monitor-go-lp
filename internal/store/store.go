@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"sort"
 	"sync"
 
@@ -32,6 +33,10 @@ type Summary struct {
 	Failures     int            `json:"failures"`
 	UptimePct    float64        `json:"uptime_pct"`     // sobre o histórico em memória
 	AvgLatencyMS float64        `json:"avg_latency_ms"` // média das verificações OK
+	P50MS        float64        `json:"p50_ms"`         // mediana
+	P95MS        float64        `json:"p95_ms"`         // 95% das verificações abaixo disso
+	P99MS        float64        `json:"p99_ms"`
+	AvgTiming    *check.Timing  `json:"avg_timing,omitempty"` // média de cada fase
 	History      []check.Result `json:"history,omitempty"`
 }
 
@@ -186,24 +191,53 @@ func summarize(e *entry, withHistory bool) Summary {
 		last := *e.last
 		sum.Last, sum.Status = &last, last.Status
 	}
-	var ok int
-	var lat float64
+	var lats []float64
+	var tsum check.Timing
+	var timed int
 	for _, r := range hist {
-		if r.Status.OK() {
-			ok++
-			lat += r.LatencyMS
+		if !r.Status.OK() {
+			continue
+		}
+		lats = append(lats, r.LatencyMS)
+		if t := r.Timing; t != nil {
+			timed++
+			tsum.DNSMS += t.DNSMS
+			tsum.ConnectMS += t.ConnectMS
+			tsum.ServerMS += t.ServerMS
 		}
 	}
 	if len(hist) > 0 {
-		sum.UptimePct = 100 * float64(ok) / float64(len(hist))
+		sum.UptimePct = 100 * float64(len(lats)) / float64(len(hist))
 	}
-	if ok > 0 {
-		sum.AvgLatencyMS = lat / float64(ok)
+	if len(lats) > 0 {
+		var total float64
+		for _, v := range lats {
+			total += v
+		}
+		sum.AvgLatencyMS = total / float64(len(lats))
+		sort.Float64s(lats)
+		sum.P50MS = Percentile(lats, 50)
+		sum.P95MS = Percentile(lats, 95)
+		sum.P99MS = Percentile(lats, 99)
+	}
+	if timed > 0 {
+		n := float64(timed)
+		sum.AvgTiming = &check.Timing{DNSMS: tsum.DNSMS / n, ConnectMS: tsum.ConnectMS / n, ServerMS: tsum.ServerMS / n}
 	}
 	if withHistory {
 		sum.History = hist
 	}
 	return sum
+}
+
+// Percentile calcula o percentil p (0-100) de valores já ordenados,
+// pelo método do "rank mais próximo".
+func Percentile(sorted []float64, p float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	rank := int(math.Ceil(p / 100 * float64(len(sorted))))
+	return sorted[min(max(rank, 1), len(sorted))-1]
 }
 
 // Subscribe devolve um canal de eventos e uma função para cancelar a

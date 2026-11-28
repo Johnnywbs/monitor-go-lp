@@ -3,11 +3,14 @@ package check
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"time"
 )
 
@@ -19,29 +22,32 @@ type Checker interface {
 }
 
 // HTTPChecker faz uma requisição GET e avalia código de status,
-// conteúdo e tempo de resposta.
+// conteúdo, tempo de cada fase e certificado TLS.
 type HTTPChecker struct {
 	Client  *http.Client
-	MaxBody int64 // bytes lidos do corpo quando Contains é usado
+	MaxBody int64 // bytes lidos do corpo
 }
 
-// TCPChecker apenas tenta abrir uma conexão TCP com host:porta.
+// TCPChecker resolve o nome e abre uma conexão TCP com host:porta.
 type TCPChecker struct {
-	Dialer net.Dialer
+	Dialer   net.Dialer
+	Resolver *net.Resolver
 }
 
 // NewHTTPChecker cria um verificador HTTP com cliente próprio.
+// DisableKeepAlives obriga cada verificação a abrir uma conexão nova,
+// para que DNS e conexão sejam medidos sempre (como um visitante novo).
 // O timeout é controlado pelo context de cada verificação.
 func NewHTTPChecker() *HTTPChecker {
 	return &HTTPChecker{
 		Client: &http.Client{
 			Transport: &http.Transport{
-				Proxy:               http.ProxyFromEnvironment,
-				MaxIdleConnsPerHost: 2,
-				IdleConnTimeout:     90 * time.Second,
+				Proxy:             http.ProxyFromEnvironment,
+				DisableKeepAlives: true,
+				ForceAttemptHTTP2: true,
 			},
 		},
-		MaxBody: 1 << 20, // 1 MiB
+		MaxBody: 4 << 20, // 4 MiB
 	}
 }
 
@@ -53,12 +59,12 @@ func Defaults() map[Kind]Checker {
 	}
 }
 
-func newResult(svc Service, start time.Time) Result {
-	lat := time.Since(start)
+func newResult(svc Service, start, end time.Time) Result {
+	lat := end.Sub(start)
 	return Result{
 		ServiceID: svc.ID,
 		Latency:   lat,
-		LatencyMS: float64(lat.Microseconds()) / 1000,
+		LatencyMS: ms(lat),
 		CheckedAt: start,
 	}
 }
@@ -87,36 +93,68 @@ func describeErr(err error) string {
 	}
 }
 
+// countRedirects percorre a cadeia de respostas anteriores.
+func countRedirects(resp *http.Response) int {
+	n := 0
+	for r := resp.Request; r != nil && r.Response != nil; r = r.Response.Request {
+		n++
+	}
+	return n
+}
+
 // Check implementa Checker para HTTP.
 func (h *HTTPChecker) Check(ctx context.Context, svc Service) Result {
 	ctx, cancel := context.WithTimeout(ctx, svc.Timeout.Duration)
 	defer cancel()
 
 	start := time.Now()
+	timer := newPhaseTimer()
+	ctx = httptrace.WithClientTrace(ctx, timer.trace())
+
+	fail := func(msg string) Result {
+		end := time.Now()
+		r := newResult(svc, start, end)
+		r.Timing, r.RemoteIP = timer.result()
+		r.Status, r.Error = StatusDown, msg
+		return r
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, svc.Target, nil)
 	if err != nil {
-		r := newResult(svc, start)
-		r.Status, r.Error = StatusDown, err.Error()
-		return r
+		return fail(err.Error())
 	}
 	req.Header.Set("User-Agent", "Sentinela/1.0 (+monitor de disponibilidade)")
 
 	resp, err := h.Client.Do(req)
 	if err != nil {
-		r := newResult(svc, start)
-		r.Status, r.Error = StatusDown, describeErr(err)
-		return r
+		return fail(describeErr(err))
 	}
 	defer resp.Body.Close()
 
-	var body []byte
+	// Lê o corpo calculando o hash ao mesmo tempo (io.MultiWriter).
+	hasher := sha256.New()
+	var body bytes.Buffer
+	var dst io.Writer = hasher
 	if svc.Contains != "" {
-		body, err = io.ReadAll(io.LimitReader(resp.Body, h.MaxBody))
-	} else {
-		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, h.MaxBody))
+		dst = io.MultiWriter(hasher, &body)
 	}
-	r := newResult(svc, start) // latência inclui a leitura do corpo
+	n, err := io.Copy(dst, io.LimitReader(resp.Body, h.MaxBody))
+	end := time.Now() // latência inclui o download do corpo
+
+	r := newResult(svc, start, end)
+	r.Timing, r.RemoteIP = timer.result()
 	r.StatusCode = resp.StatusCode
+	r.TLS = tlsInfo(resp.TLS, end)
+	r.HTTP = &HTTPInfo{
+		Proto:       resp.Proto,
+		Bytes:       n,
+		ContentType: resp.Header.Get("Content-Type"),
+		Server:      resp.Header.Get("Server"),
+		Redirects:   countRedirects(resp),
+		FinalURL:    resp.Request.URL.String(),
+		ContentHash: hex.EncodeToString(hasher.Sum(nil))[:16],
+		Compressed:  resp.Uncompressed,
+	}
 
 	switch {
 	case err != nil:
@@ -127,28 +165,61 @@ func (h *HTTPChecker) Check(ctx context.Context, svc Service) Result {
 	case svc.ExpectedStatus == 0 && resp.StatusCode >= 400:
 		r.Status = StatusDown
 		r.Error = fmt.Sprintf("status %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-	case svc.Contains != "" && !bytes.Contains(body, []byte(svc.Contains)):
+	case svc.Contains != "" && !bytes.Contains(body.Bytes(), []byte(svc.Contains)):
 		r.Status = StatusDown
 		r.Error = fmt.Sprintf("conteúdo esperado %q não encontrado", svc.Contains)
+	case r.TLS != nil && r.TLS.DaysLeft < 0:
+		r.Status, r.Error = StatusDown, "certificado TLS vencido"
 	default:
 		r.Status = classifyLatency(svc, r.Latency)
 	}
 	return r
 }
 
-// Check implementa Checker para TCP.
+// Check implementa Checker para TCP. O DNS é resolvido separadamente
+// para que o tempo de resolução e o de conexão apareçam em fases distintas.
 func (t *TCPChecker) Check(ctx context.Context, svc Service) Result {
 	ctx, cancel := context.WithTimeout(ctx, svc.Timeout.Duration)
 	defer cancel()
 
 	start := time.Now()
-	conn, err := t.Dialer.DialContext(ctx, "tcp", svc.Target)
-	r := newResult(svc, start)
-	if err != nil {
-		r.Status, r.Error = StatusDown, describeErr(err)
+	timing := &Timing{}
+	host, port, _ := net.SplitHostPort(svc.Target) // validado em Normalize
+
+	fail := func(msg string) Result {
+		r := newResult(svc, start, time.Now())
+		r.Status, r.Error, r.Timing = StatusDown, msg, timing
 		return r
 	}
-	conn.Close()
-	r.Status = classifyLatency(svc, r.Latency)
-	return r
+
+	ips := []string{host}
+	if net.ParseIP(host) == nil {
+		resolver := t.Resolver
+		if resolver == nil {
+			resolver = net.DefaultResolver
+		}
+		addrs, err := resolver.LookupHost(ctx, host)
+		timing.DNSMS = ms(time.Since(start))
+		if err != nil {
+			return fail(describeErr(err))
+		}
+		ips = addrs
+	}
+
+	var lastErr error
+	for _, ip := range ips { // tenta cada endereço até um responder
+		connStart := time.Now()
+		conn, err := t.Dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, port))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		timing.ConnectMS = ms(time.Since(connStart))
+		conn.Close()
+		r := newResult(svc, start, time.Now())
+		r.Timing, r.RemoteIP = timing, ip
+		r.Status = classifyLatency(svc, r.Latency)
+		return r
+	}
+	return fail(describeErr(lastErr))
 }

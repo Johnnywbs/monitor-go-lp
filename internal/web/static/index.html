@@ -67,6 +67,21 @@
   ul.alerts li.recovered { border-left-color: var(--up); }
   ul.alerts time { color: var(--muted); font-family: var(--mono); font-size: 11px; display: block; }
   .empty { color: var(--muted); font-size: 14px; }
+  .phases { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--panel-2); }
+  .phases i { display: block; height: 100%; }
+  .ph-dns { background: #a371f7; } .ph-conn { background: #2f81f7; } .ph-srv { background: #d29922; } .ph-dl { background: #3a4654; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { font-family: var(--mono); font-size: 11px; background: var(--panel-2); border-radius: 4px; padding: 1px 6px; color: var(--muted); }
+  .chip.warn { color: var(--slow); } .chip.bad { color: var(--down); }
+  details { font-size: 12px; color: var(--muted); }
+  details summary { cursor: pointer; user-select: none; }
+  details table { width: 100%; border-collapse: collapse; margin-top: 6px; font-family: var(--mono); }
+  details td { padding: 2px 0; vertical-align: top; } details td:first-child { color: var(--muted); padding-right: 10px; white-space: nowrap; }
+  details td:last-child { color: var(--text); word-break: break-all; }
+  ul.alerts li.cert { border-left-color: var(--slow); } ul.alerts li.changed { border-left-color: var(--accent); }
+  .toast.cert { border-color: var(--slow); } .toast.changed { border-color: var(--accent); }
   #toasts { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; z-index: 10; }
   .toast { background: var(--panel-2); border: 1px solid var(--down); border-radius: 8px; padding: 12px 14px;
            max-width: 360px; box-shadow: 0 8px 24px rgba(0,0,0,.4); animation: in .2s ease-out; }
@@ -158,18 +173,69 @@ function sparkline(hist) {
   </svg>`;
 }
 
+// Fases da última verificação; o que sobra do total é o download do corpo.
+const PH = [["dns", "DNS", "dns_ms"], ["conn", "conexão", "connect_ms"], ["srv", "servidor", "server_ms"]];
+function phases(t, total) {
+  if (!t || !total) return "";
+  const pct = (v) => Math.max(0, 100 * v / total).toFixed(2);
+  const bar = PH.map(([c, n, k]) => t[k] > 0 ? `<i class="ph-${c}" style="width:${pct(t[k])}%" title="${n}"></i>` : "").join("");
+  const leg = PH.filter(([, , k]) => t[k] > 0).map(([c, n, k]) => `<span><i class="ph-${c}"></i>${n} ${ms(t[k])}</span>`).join("");
+  return `<div class="phases">${bar}</div><div class="legend">${leg}</div>`;
+}
+function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? (n / 1024).toFixed(1) + " KB" : n + " B"; }
+function chips(s) {
+  const l = s.last || {}, out = [];
+  if (l.http) {
+    out.push(`<span class="chip">${esc(l.http.proto)}</span>`, `<span class="chip">${kb(l.http.bytes)}${l.http.compressed ? " gzip" : ""}</span>`);
+    if (l.http.redirects) out.push(`<span class="chip warn">${l.http.redirects} redirect</span>`);
+  }
+  if (l.tls) {
+    const d = l.tls.days_left, cls = d < 0 ? "bad" : d <= (s.service.cert_warn_days || 14) ? "warn" : "";
+    out.push(`<span class="chip">${esc(l.tls.version)}</span>`, `<span class="chip ${cls}">cert ${d} dias</span>`);
+  }
+  if (l.remote_ip) out.push(`<span class="chip">${esc(l.remote_ip)}</span>`);
+  return out.length ? `<div class="chips">${out.join("")}</div>` : "";
+}
+function details(s) {
+  const l = s.last || {}, a = s.avg_timing, rows = [];
+  const row = (k, v) => v != null && v !== "" && rows.push(`<tr><td>${k}</td><td>${esc(v)}</td></tr>`);
+  if (s.checks && s.uptime_pct > 0) {
+    row("média", ms(s.avg_latency_ms) + " ms");
+    row("p50 / p95 / p99", `${ms(s.p50_ms)} / ${ms(s.p95_ms)} / ${ms(s.p99_ms)} ms`);
+  }
+  if (a) row("média por fase", `DNS ${ms(a.dns_ms)} · conexão ${ms(a.connect_ms)} · servidor ${ms(a.server_ms)} ms`);
+  if (l.status_code) row("código HTTP", l.status_code);
+  if (l.http) {
+    row("servidor", l.http.server); row("content-type", l.http.content_type);
+    if (l.http.final_url && l.http.final_url !== s.service.target) row("URL final", l.http.final_url);
+    row("hash do conteúdo", l.http.content_hash + (s.service.watch_content ? " (vigiado)" : ""));
+  }
+  if (l.tls) { row("certificado", l.tls.subject); row("emissor", l.tls.issuer); row("válido até", new Date(l.tls.not_after).toLocaleDateString("pt-BR")); }
+  row("falhas", `${s.failures} de ${s.checks}`);
+  const open = openDetails.has(s.service.id) ? " open" : "";
+  return rows.length ? `<details data-id="${esc(s.service.id)}"${open}><summary>detalhes</summary><table>${rows.join("")}</table></details>` : "";
+}
+const openDetails = new Set();
+document.addEventListener("toggle", (e) => {
+  const id = e.target.dataset && e.target.dataset.id;
+  if (id) e.target.open ? openDetails.add(id) : openDetails.delete(id);
+}, true);
+
 function card(s) {
-  const st = s.status, last = s.last || {};
+  const st = s.status, last = s.last || {}, hasOK = s.checks > 0 && s.uptime_pct > 0;
   return `<div class="card s-${st}" id="svc-${esc(s.service.id)}">
     <div class="top"><span class="name" title="${esc(s.service.name)}">${esc(s.service.name)}</span>
       <span class="pill ${st}">${esc(st)}</span></div>
     <div class="target"><span class="kind">${esc(s.service.kind)}</span>${esc(s.service.target)}</div>
     <div class="stats">
       <div><small>agora (ms)</small><b>${ms(last.latency_ms)}</b></div>
-      <div><small>média (ms)</small><b>${ms(s.avg_latency_ms || null)}</b></div>
+      <div><small>p95 (ms)</small><b>${hasOK ? ms(s.p95_ms) : "—"}</b></div>
       <div><small>uptime</small><b>${s.checks ? s.uptime_pct.toFixed(1) + "%" : "—"}</b></div>
     </div>
     ${sparkline(s.history)}
+    ${st === "online" || st === "lento" ? phases(last.timing, last.latency_ms) : ""}
+    ${chips(s)}
+    ${details(s)}
     <div class="err">${esc(last.error || "")}</div>
     <div class="foot">
       <span data-ago="${esc(last.checked_at || "")}">${ago(last.checked_at)} · ${s.checks} verif. · a cada ${esc(s.service.interval)}</span>
@@ -207,11 +273,12 @@ async function loadAlerts() {
 function toast(a) {
   const el = document.createElement("div");
   el.className = "toast " + a.kind;
-  el.innerHTML = `<b>${a.kind === "down" ? "🔴 Fora do ar" : "🟢 Recuperado"}</b><br>${esc(a.message)}`;
+  const title = { down: "🔴 Fora do ar", recovered: "🟢 Recuperado", cert: "🟠 Certificado", changed: "🔵 Conteúdo alterado" }[a.kind] || a.kind;
+  el.innerHTML = `<b>${title}</b><br>${esc(a.message)}`;
   $("#toasts").appendChild(el);
   setTimeout(() => el.remove(), 8000);
   if ("Notification" in window && Notification.permission === "granted") {
-    new Notification(a.kind === "down" ? `${a.service_name} está fora do ar` : `${a.service_name} voltou`, { body: a.message });
+    new Notification(title.replace(/^\S+ /, "") + ": " + a.service_name, { body: a.message });
   }
 }
 

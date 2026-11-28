@@ -248,7 +248,7 @@ func (m *Monitor) aggregate(ctx context.Context) {
 				attrs = append(attrs, "erro", r.Error)
 			}
 			m.opt.Logger.Log(ctx, level, "verificação", attrs...)
-			if a, ok := m.detector.Observe(svc, r); ok {
+			for _, a := range m.detector.Observe(svc, r) {
 				m.opt.Store.AddAlert(a)
 				select {
 				case m.alerts <- a:

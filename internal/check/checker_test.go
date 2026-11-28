@@ -126,3 +126,59 @@ func TestSlug(t *testing.T) {
 		t.Fatalf("Slug = %q", got)
 	}
 }
+
+func TestHTTPDetails(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/antigo" {
+			http.Redirect(w, r, "/novo", http.StatusMovedPermanently)
+			return
+		}
+		w.Header().Set("Server", "teste")
+		w.Write([]byte("olá, Sentinela"))
+	}))
+	defer srv.Close()
+
+	c := NewHTTPChecker()
+	tr := srv.Client().Transport.(*http.Transport).Clone() // confia no certificado de teste
+	tr.DisableKeepAlives = true
+	c.Client.Transport = tr
+
+	r := c.Check(context.Background(), svc(t, Service{Target: srv.URL + "/antigo"}))
+	if r.Status != StatusUp {
+		t.Fatalf("status %v: %s", r.Status, r.Error)
+	}
+	if r.HTTP == nil || r.HTTP.Redirects != 1 || r.HTTP.Server != "teste" || r.HTTP.Bytes != int64(len("olá, Sentinela")) || len(r.HTTP.ContentHash) != 16 {
+		t.Fatalf("HTTPInfo incorreto: %+v", r.HTTP)
+	}
+	if r.TLS == nil || r.TLS.Version == "" || r.TLS.DaysLeft <= 0 {
+		t.Fatalf("TLSInfo incorreto: %+v", r.TLS)
+	}
+	if tm := r.Timing; tm == nil || tm.ConnectMS <= 0 || tm.ServerMS <= 0 || tm.DNSMS+tm.ConnectMS+tm.ServerMS > r.LatencyMS {
+		t.Fatalf("Timing incorreto: %+v (total %.2f)", r.Timing, r.LatencyMS)
+	}
+	if r.RemoteIP != "127.0.0.1" {
+		t.Fatalf("RemoteIP = %q", r.RemoteIP)
+	}
+}
+
+func TestTCPResolvesName(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	r := (&TCPChecker{}).Check(context.Background(), svc(t, Service{Target: "localhost:" + port}))
+	if r.Status != StatusUp || r.Timing == nil || r.RemoteIP == "" {
+		t.Fatalf("resultado: %+v", r)
+	}
+}

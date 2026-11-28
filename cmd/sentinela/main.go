@@ -176,17 +176,30 @@ func runOnce(ctx context.Context, services []check.Service, concurrent bool) int
 	elapsed := time.Since(start)
 
 	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "SERVIÇO\tTIPO\tSTATUS\tLATÊNCIA\tDETALHE")
+	fmt.Fprintln(tw, "SERVIÇO\tSTATUS\tTOTAL\tDNS\tCONEXÃO\tSERVIDOR\tCERT\tDETALHE")
 	down := 0
 	for i, r := range results {
 		if !r.Status.OK() {
 			down++
 		}
-		detail := r.Error
-		if detail == "" && r.StatusCode != 0 {
-			detail = fmt.Sprintf("HTTP %d", r.StatusCode)
+		dns, conn, server, cert := "-", "-", "-", "-"
+		if t := r.Timing; t != nil {
+			dns, conn = fmt.Sprintf("%.0f", t.DNSMS), fmt.Sprintf("%.0f", t.ConnectMS)
+			if t.ServerMS > 0 {
+				server = fmt.Sprintf("%.0f", t.ServerMS)
+			}
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%.0f ms\t%s\n", valid[i].Name, valid[i].Kind, r.Status, r.LatencyMS, detail)
+		if r.TLS != nil {
+			cert = fmt.Sprintf("%dd", r.TLS.DaysLeft)
+		}
+		detail := r.Error
+		if detail == "" && r.HTTP != nil {
+			detail = fmt.Sprintf("%d %s %s", r.StatusCode, r.HTTP.Proto, humanBytes(r.HTTP.Bytes))
+		} else if detail == "" {
+			detail = r.RemoteIP
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%.0f ms\t%s\t%s\t%s\t%s\t%s\n",
+			valid[i].Name, r.Status, r.LatencyMS, dns, conn, server, cert, detail)
 	}
 	tw.Flush()
 	mode := "concorrente (goroutines)"
@@ -198,4 +211,15 @@ func runOnce(ctx context.Context, services []check.Service, concurrent bool) int
 		return 1
 	}
 	return 0
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }

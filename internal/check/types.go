@@ -85,6 +85,8 @@ type Service struct {
 	ExpectedStatus int      `json:"expected_status,omitempty"` // 0 = qualquer 2xx/3xx
 	Contains       string   `json:"contains,omitempty"`        // texto que deve aparecer no corpo
 	SlowThreshold  Duration `json:"slow_threshold,omitempty"`  // acima disso: "lento"
+	WatchContent   bool     `json:"watch_content,omitempty"`   // alertar quando o conteúdo mudar
+	CertWarnDays   int      `json:"cert_warn_days,omitempty"`  // alertar quando faltarem N dias (padrão 14)
 }
 
 // Valores padrão aplicados por Normalize.
@@ -93,6 +95,7 @@ const (
 	DefaultTimeout       = 5 * time.Second
 	DefaultSlowThreshold = 2 * time.Second
 	MinInterval          = 2 * time.Second
+	DefaultCertWarnDays  = 14
 )
 
 var (
@@ -160,6 +163,9 @@ func (s *Service) Normalize() error {
 	if s.SlowThreshold.Duration == 0 {
 		s.SlowThreshold.Duration = DefaultSlowThreshold
 	}
+	if s.CertWarnDays == 0 {
+		s.CertWarnDays = DefaultCertWarnDays
+	}
 	if s.ExpectedStatus != 0 && (s.ExpectedStatus < 100 || s.ExpectedStatus > 599) {
 		return fmt.Errorf("expected_status inválido: %d", s.ExpectedStatus)
 	}
@@ -175,4 +181,43 @@ type Result struct {
 	StatusCode int           `json:"status_code,omitempty"`
 	Error      string        `json:"error,omitempty"`
 	CheckedAt  time.Time     `json:"checked_at"`
+	RemoteIP   string        `json:"remote_ip,omitempty"` // IP que respondeu
+	Timing     *Timing       `json:"timing,omitempty"`    // tempo por fase
+	HTTP       *HTTPInfo     `json:"http,omitempty"`      // só verificações HTTP
+	TLS        *TLSInfo      `json:"tls,omitempty"`       // só HTTPS
 }
+
+// Timing divide o tempo total em três fases (milissegundos):
+//
+//	DNS -> conexão (TCP + TLS) -> resposta do servidor (até o 1º byte)
+//
+// O que sobra do total é o download do corpo.
+type Timing struct {
+	DNSMS     float64 `json:"dns_ms"`
+	ConnectMS float64 `json:"connect_ms"` // TCP + handshake TLS
+	ServerMS  float64 `json:"server_ms"`  // pedido enviado até o primeiro byte
+}
+
+// HTTPInfo guarda atributos da resposta HTTP.
+type HTTPInfo struct {
+	Proto       string `json:"proto"`                  // HTTP/1.1, HTTP/2.0
+	Bytes       int64  `json:"bytes"`                  // tamanho do corpo lido
+	ContentType string `json:"content_type,omitempty"` //
+	Server      string `json:"server,omitempty"`       // cabeçalho Server
+	Redirects   int    `json:"redirects"`              // quantos redirecionamentos
+	FinalURL    string `json:"final_url,omitempty"`    // URL após redirecionamentos
+	ContentHash string `json:"content_hash,omitempty"` // SHA-256 (16 hex) do corpo
+	Compressed  bool   `json:"compressed"`             // servidor enviou gzip/br
+}
+
+// TLSInfo descreve a conexão segura e o certificado do servidor.
+type TLSInfo struct {
+	Version  string    `json:"version"` // TLS 1.3
+	Issuer   string    `json:"issuer"`
+	Subject  string    `json:"subject"`
+	NotAfter time.Time `json:"not_after"`
+	DaysLeft int       `json:"days_left"`
+}
+
+// ms converte uma duração para milissegundos com casas decimais.
+func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

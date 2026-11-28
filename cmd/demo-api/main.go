@@ -6,6 +6,7 @@
 //	curl -X POST localhost:9090/admin/mode?m=down   # passa a responder 503
 //	curl -X POST localhost:9090/admin/mode?m=slow   # passa a demorar 3s
 //	curl -X POST localhost:9090/admin/mode?m=ok     # volta ao normal
+//	curl -X POST localhost:9090/admin/bump          # muda o conteúdo (alerta "conteúdo alterado")
 package main
 
 import (
@@ -24,6 +25,8 @@ func main() {
 
 	var mode atomic.Value // guarda "ok", "slow", "down" ou "flaky"
 	mode.Store("ok")
+	var version atomic.Int64 // muda o corpo da resposta a cada /admin/bump
+	version.Store(1)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
@@ -40,7 +43,7 @@ func main() {
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"status":"ok"}`)
+		fmt.Fprintf(w, `{"status":"ok","versao":%d}`, version.Load())
 	})
 	mux.HandleFunc("POST /admin/mode", func(w http.ResponseWriter, r *http.Request) {
 		m := r.URL.Query().Get("m")
@@ -52,6 +55,12 @@ func main() {
 		default:
 			http.Error(w, "use m=ok|slow|down|flaky", http.StatusBadRequest)
 		}
+	})
+
+	mux.HandleFunc("POST /admin/bump", func(w http.ResponseWriter, _ *http.Request) {
+		v := version.Add(1)
+		log.Printf("conteúdo alterado para a versão %d", v)
+		fmt.Fprintf(w, "versão: %d\n", v)
 	})
 
 	log.Printf("demo-api em %s (modo ok)", *addr)
