@@ -1,0 +1,24 @@
+# Sobe o sistema de login em http://localhost:8081.
+# O log de acesso fica em ./logs/access.log, na sua máquina, onde o
+# Sentinela (rodando fora do contêiner) consegue ler.
+#
+#   docker compose up --build -d
+#   docker compose logs -f login      # ver o log no terminal
+#   docker compose down
+services:
+  login:
+    build:
+      context: .
+      dockerfile: Dockerfile.login
+    ports:
+      - "8081:8080"
+    environment:
+      LOGIN_USERS: "aluno:aluno123,admin:admin123"
+      LOGIN_ADMINS: "admin"
+      RELATORIO_FALHA: "0.3"   # fração de falhas em /relatorio (demonstra erros 5xx)
+      TRUST_PROXY: "1"         # só para a demonstração: aceita X-Forwarded-For para simular IPs
+      TZ: "America/Sao_Paulo"  # horário do log
+    volumes:
+      - ./logs:/var/log/app
+    user: "${UID:-1000}:${GID:-1000}" # mesmo usuário da sua máquina, para poder escrever em ./logs
+    restart: unless-stopped

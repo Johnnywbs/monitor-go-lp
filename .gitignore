@@ -2,3 +2,6 @@
 /demo-api
 *.jsonl
 .env
+
+# logs do sistema de login
+logs/*.log
