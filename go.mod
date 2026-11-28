@@ -1,3 +1,3 @@
-module github.com/Johnnywbs/sentinela
+module github.com/Johnnywbs/monitor-go-lp
 
 go 1.22

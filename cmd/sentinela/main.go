@@ -22,11 +22,11 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/Johnnywbs/sentinela/internal/alert"
-	"github.com/Johnnywbs/sentinela/internal/check"
-	"github.com/Johnnywbs/sentinela/internal/monitor"
-	"github.com/Johnnywbs/sentinela/internal/store"
-	"github.com/Johnnywbs/sentinela/internal/web"
+	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/monitor"
+	"github.com/Johnnywbs/monitor-go-lp/internal/store"
+	"github.com/Johnnywbs/monitor-go-lp/internal/web"
 )
 
 type config struct {

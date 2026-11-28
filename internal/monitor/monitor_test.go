@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Johnnywbs/sentinela/internal/alert"
-	"github.com/Johnnywbs/sentinela/internal/check"
-	"github.com/Johnnywbs/sentinela/internal/store"
+	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/store"
 )
 
 // fakeChecker devolve o status configurado e conta as chamadas.

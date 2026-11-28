@@ -1,6 +1,6 @@
 {
   "services": [
-    { "name": "Site do projeto", "kind": "http", "target": "https://johnnywbs.github.io/sentinela/", "interval": "30s", "contains": "Sentinela" },
+    { "name": "Site do projeto", "kind": "http", "target": "https://johnnywbs.github.io/monitor-go-lp/", "interval": "30s", "contains": "Sentinela" },
     { "name": "Go (go.dev)", "kind": "http", "target": "https://go.dev", "interval": "30s" },
     { "name": "API do GitHub", "kind": "http", "target": "https://api.github.com", "interval": "30s" },
     { "name": "UnB", "kind": "http", "target": "https://www.unb.br", "interval": "60s", "slow_threshold": "3s" },

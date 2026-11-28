@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Johnnywbs/sentinela/internal/check"
-	"github.com/Johnnywbs/sentinela/internal/store"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/store"
 )
 
 //go:embed static

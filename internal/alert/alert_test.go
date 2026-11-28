@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Johnnywbs/sentinela/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 )
 
 func TestDetector(t *testing.T) {

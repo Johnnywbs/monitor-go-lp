@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Johnnywbs/sentinela/internal/check"
-	"github.com/Johnnywbs/sentinela/internal/monitor"
-	"github.com/Johnnywbs/sentinela/internal/store"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/monitor"
+	"github.com/Johnnywbs/monitor-go-lp/internal/store"
 )
 
 func newTestServer(t *testing.T, token string) (*httptest.Server, *monitor.Monitor) {

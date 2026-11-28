@@ -115,7 +115,7 @@
   <p class="lead">Verifica periodicamente se sites, APIs e portas TCP estão respondendo, mede o tempo de resposta,
      registra o histórico, mostra tudo em um painel ao vivo e emite alertas quando algo cai, usando goroutines e channels.</p>
   <div class="cta">
-    <a class="btn primary" href="https://github.com/Johnnywbs/sentinela">Código no GitHub</a>
+    <a class="btn primary" href="https://github.com/Johnnywbs/monitor-go-lp">Código no GitHub</a>
     <a class="btn" href="#executar">Como executar</a>
   </div>
   <div class="meta">
@@ -560,8 +560,8 @@ wg.Wait()</code></pre>
   <h2>Como executar</h2>
   <p class="intro">Requer Go 1.22 ou mais novo. Nenhuma biblioteca externa é necessária.</p>
 <pre><code class="sh"># clonar e rodar o painel (http://localhost:8080)
-git clone https://github.com/Johnnywbs/sentinela
-cd sentinela
+git clone https://github.com/Johnnywbs/monitor-go-lp
+cd monitor-go-lp
 go run ./cmd/sentinela -config config.json
 
 # verificar tudo uma vez e comparar os modos

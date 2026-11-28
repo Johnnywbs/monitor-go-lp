@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Johnnywbs/sentinela/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 )
 
 // Kind é o tipo de alerta.

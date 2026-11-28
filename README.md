@@ -2,7 +2,7 @@
 
 Monitor de disponibilidade de serviços web escrito em Go. Projeto da disciplina **CIC0093 - Linguagens de Programação (UnB)**.
 
-Site do projeto: https://johnnywbs.github.io/sentinela/
+Site do projeto: https://johnnywbs.github.io/monitor-go-lp/
 
 O Sentinela verifica periodicamente sites, APIs (HTTP) e portas (TCP), mede o tempo de resposta, guarda o histórico,
 mostra tudo em um painel web ao vivo e emite alertas (painel, log, webhook e e-mail) quando algum serviço cai ou volta.
@@ -54,7 +54,7 @@ Modos da demo-api: `ok`, `slow` (3 s), `down` (503), `flaky` (falha metade das v
 ### Configuração de um serviço
 
 ```json
-{ "name": "Site do projeto", "kind": "http", "target": "https://johnnywbs.github.io/sentinela/",
+{ "name": "Site do projeto", "kind": "http", "target": "https://johnnywbs.github.io/monitor-go-lp/",
   "interval": "30s", "timeout": "5s", "slow_threshold": "2s", "expected_status": 200, "contains": "Sentinela" }
 ```
 

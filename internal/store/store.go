@@ -7,8 +7,8 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/Johnnywbs/sentinela/internal/alert"
-	"github.com/Johnnywbs/sentinela/internal/check"
+	"github.com/Johnnywbs/monitor-go-lp/internal/alert"
+	"github.com/Johnnywbs/monitor-go-lp/internal/check"
 )
 
 // ErrNotFound indica serviço inexistente.
